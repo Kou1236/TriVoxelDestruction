@@ -1,0 +1,85 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6c4d2e6e7d164e94cacc2fbd1e11ff04, type: 3}
+  m_Name: TriGameplayPresentationConfig
+  m_EditorClassIdentifier: 
+  enableLeftClickDig: 1
+  autoFindDigReferenceByTag: 1
+  digReferenceTag: Player
+  digRange: 2.5
+  digHoldInterval: 0.08
+  digConeAngle: 90
+  digUseConeSelection: 1
+  showDigPreview: 1
+  allowDigPreviewToggle: 1
+  digPreviewToggleKey: 103
+  digPreviewColor: {r: 1, g: 0.2719994, b: 0.19999999, a: 1}
+  digPreviewLineWidth: 0.06
+  digPreviewDepthOffset: -0.015
+  showExplosionPreview: 1
+  explosionPreviewColor: {r: 1, g: 0.80549586, b: 0.19999999, a: 0.92156863}
+  explosionPreviewDepthOffset: -0.01
+  enableCameraShake: 1
+  cameraShakeFrequency: 30
+  digShakeAmplitude: 0.06
+  digShakeDuration: 0.24
+  explosionShakeBaseAmplitude: 0.19
+  explosionShakeDuration: 0.2
+  explosionShakeRadiusFactor: 0.02
+  explosionShakeDamageFactor: 0.11
+  explosionShakeMaxAmplitude: 0.43
+  generatePlayerSupportCollider: 1
+  updatePlayerSupportAfterFracture: 1
+  supportRebuildMinInterval: 0.05
+  supportRebuildMaxDelay: 0.2
+  supportCompactionEnableFullRebuild: 1
+  supportCompactionRebuildCooldown: 1.2
+  supportDirtyProcessBudgetPerRebuild: 192
+  supportAdaptiveDirtyBudget: 1
+  supportDirtyProcessMinBudgetPerRebuild: 24
+  supportImmediateCollapseBatchThreshold: 10
+  isolateSupportLayerForPlayerOnly: 1
+  playerLayerName: Player
+  supportLayerName: PlayerSupport
+  supportAlsoCollideWithProjectile: 1
+  projectileLayerName: Projectile
+  supportCompactionCollapsedThreshold: 256
+  playerLayerFallback: 8
+  supportLayerFallback: 9
+  projectileLayerFallback: 10
+  updateRuntimeMeshColliderAfterFracture: 0
+  meshColliderCoalesceRebind: 1
+  meshColliderRebindInterval: 0.08
+  meshColliderRebindMaxDelay: 0.25
+  recalculateMeshBoundsEachApply: 0
+  meshColliderForceNullBeforeRebind: 0
+  enableInkEdgeOutline: 1
+  inkEdgeOutlineWidth: 0.06
+  inkEdgeOutlineDepthOffset: -0.002
+  inkEdgeOutlineColor: {r: 0.09, g: 0.09, b: 0.09, a: 0.95}
+  inkEdgeOutlineInnerFeather: 0.45
+  inkEdgeOutlineNoiseAmount: 0
+  inkEdgeOutlineNoiseFrequency: 12
+  inkEdgeOutlineAlphaClip: 0.12
+  massiveCollapseTipCleanupDeferThreshold: 256
+  deferredTipCleanupIterations: 1
+  tipCleanupMinInterval: 0.06
+  tipCleanupCoalesceFractureRemovedThreshold: 24
+  enableFrameBudgetScheduler: 1
+  frameBudgetMs: 2
+  fractureResolveEstimatedMs: 0.9
+  meshApplyEstimatedMs: 0.7
+  meshColliderRebindEstimatedMs: 0.8
+  fractureFinalizeMinInterval: 0.04
+  fractureFinalizeMaxDelay: 0.15
+  tipCleanupEstimatedMs: 0.6
+  supportRebuildEstimatedMs: 0.8

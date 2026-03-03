@@ -1,0 +1,71 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 653e2e536fa24cb40837df9036ef2e81, type: 3}
+  m_Name: TriDestructionConfig
+  m_EditorClassIdentifier: 
+  materialBooleanFlagsInitialized: 1
+  materialResistanceInitialized: 1
+  useTerrainRelativeThresholds: 1
+  thresholdReferenceHeight: 10
+  traversalBackend: 1
+  initialEdgeStrength: 1
+  anchorBandWorld: 0.05
+  anchorBandRatio: 0.015
+  anchorRequireBoundaryEdge: 1
+  clickDamage: 0.65
+  explosionDamageMultiplier: 1
+  materialProfiles:
+  - name: 0
+    anchorOverride: 0
+    diggable: 1
+    explosionDestructible: 1
+    blastResistance: 1
+    digResistance: 1
+    damageMultiplier: 1
+    stressConductivity: 1
+    edgeStrengthMultiplier: 1
+  - name: 1
+    anchorOverride: 0
+    diggable: 0
+    explosionDestructible: 1
+    blastResistance: 1
+    digResistance: 1
+    damageMultiplier: 1
+    stressConductivity: 1
+    edgeStrengthMultiplier: 1
+  - name: 2
+    anchorOverride: 1
+    diggable: 0
+    explosionDestructible: 0
+    blastResistance: 1
+    digResistance: 1
+    damageMultiplier: 1
+    stressConductivity: 1
+    edgeStrengthMultiplier: 1
+  - name: 3
+    anchorOverride: 1
+    diggable: 0
+    explosionDestructible: 0
+    blastResistance: 1
+    digResistance: 1
+    damageMultiplier: 1
+    stressConductivity: 1
+    edgeStrengthMultiplier: 1
+  protrudingTipIterations: 3
+  useStressPropagation: 1
+  stressSourceCount: 4
+  stressMaxHops: 14
+  stressFalloffPerHop: 0.6
+  stressDelayPerHop: 0.05
+  stressMinDamage: 0.06
+  stressMaxQueuedHits: 20000
+  stressApplyBudgetPerFrame: 256

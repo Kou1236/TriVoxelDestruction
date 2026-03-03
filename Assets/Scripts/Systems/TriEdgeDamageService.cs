@@ -1,0 +1,55 @@
+using System.Collections.Generic;
+
+public static class TriEdgeDamageService
+{
+    public static bool ApplyDamageToTriangle(
+        TriangleCell[] cells,
+        List<EdgeConnection> edges,
+        int triangleIndex,
+        float damage,
+        out bool edgeBrokenStateChanged)
+    {
+        edgeBrokenStateChanged = false;
+        if (cells == null || edges == null)
+            return false;
+        if (triangleIndex < 0 || triangleIndex >= cells.Length || damage <= 0f)
+            return false;
+
+        TriangleCell cell = cells[triangleIndex];
+        if (!cell.alive || cell.incidentEdges == null)
+            return false;
+
+        bool changed = false;
+        for (int i = 0; i < cell.incidentEdges.Count; i++)
+        {
+            int edgeId = cell.incidentEdges[i];
+            if (edgeId < 0 || edgeId >= edges.Count)
+                continue;
+
+            EdgeConnection edge = edges[edgeId];
+            if (edge.broken)
+                continue;
+
+            edge.strength -= damage;
+            if (edge.strength <= 0f)
+            {
+                edge.strength = 0f;
+                edge.broken = true;
+                edgeBrokenStateChanged = true;
+            }
+
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    public static bool ApplyDamageToTriangle(
+        TriangleCell[] cells,
+        List<EdgeConnection> edges,
+        int triangleIndex,
+        float damage)
+    {
+        return ApplyDamageToTriangle(cells, edges, triangleIndex, damage, out _);
+    }
+}
