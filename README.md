@@ -61,3 +61,6 @@ Current editor-side capabilities:
 - More 3D voxel / tetra generation and rendering experiments
 - More player features, such as climbing, rope systems, and gameplay extensions
 - Art assets and presentation polish are still in progress
+
+## License
+[Apache-2.0](LICENSE)

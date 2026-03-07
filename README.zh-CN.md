@@ -61,3 +61,6 @@ TriVoxel 包含一套地形制作工作流，主入口是 `TriVoxel Editor Hub`�
 - 3D voxel / tetra 生成与渲染尝试
 - 玩家功能（如攀爬，绳索）拓展，玩法拓展
 - 美术素材资源制作中
+
+## License
+[Apache-2.0](LICENSE)
