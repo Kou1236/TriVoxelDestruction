@@ -164,6 +164,9 @@ MonoBehaviour:
   playerLayerFallback: 8
   supportLayerFallback: 9
   projectileLayerFallback: 10
+  enableRuntimeCollisionDiagnostics: 1
+  collisionDiagnosticsMinRemovedTriangles: 8
+  collisionDiagnosticsFixedSteps: 4
   updateRuntimeMeshColliderAfterFracture: 1
   meshColliderCoalesceRebind: 1
   meshColliderRebindInterval: 0.05

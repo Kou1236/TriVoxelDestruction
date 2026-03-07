@@ -1,38 +1,41 @@
 using UnityEngine;
 
-public partial class TriContourTerrainAuthoring
+namespace TriVoxel.Runtime
 {
-    bool TryBuildCurrentMeshData(
-        out Vector3[] vertices,
-        out int[] triangles,
-        out Vector2[] uv,
-        out string error)
+    public partial class TriContourTerrainAuthoring
     {
-        vertices = null;
-        triangles = null;
-        uv = null;
-        error = null;
-
-        if (!TriContourMesher.TryGenerate(
-                controlPoints,
-                closedContour,
-                useSpline,
-                samplesPerSegment,
-                linearSubdivisionsPerSegment,
-                boundarySnapStep,
-                useDelaunayFill,
-                interiorPointSpacing,
-                maxInteriorPoints,
-                clockwiseWinding,
-                meshZ,
-                out vertices,
-                out triangles,
-                out error))
+        bool TryBuildCurrentMeshData(
+            out Vector3[] vertices,
+            out int[] triangles,
+            out Vector2[] uv,
+            out string error)
         {
-            return false;
-        }
+            vertices = null;
+            triangles = null;
+            uv = null;
+            error = null;
 
-        uv = BuildGeneratedUv(vertices);
-        return true;
+            if (!TriContourMesher.TryGenerate(
+                    controlPoints,
+                    closedContour,
+                    useSpline,
+                    samplesPerSegment,
+                    linearSubdivisionsPerSegment,
+                    boundarySnapStep,
+                    useDelaunayFill,
+                    interiorPointSpacing,
+                    maxInteriorPoints,
+                    clockwiseWinding,
+                    meshZ,
+                    out vertices,
+                    out triangles,
+                    out error))
+            {
+                return false;
+            }
+
+            uv = BuildGeneratedUv(vertices);
+            return true;
+        }
     }
 }

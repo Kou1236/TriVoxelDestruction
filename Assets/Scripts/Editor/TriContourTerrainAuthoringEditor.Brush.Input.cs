@@ -1,146 +1,150 @@
-﻿using UnityEditor;
+using UnityEditor;
 using UnityEngine;
+using TriVoxel.Runtime;
 
-public partial class TriContourTerrainAuthoringEditor
+namespace TriVoxel.Editor
 {
-    static bool IsEyedropperEvent(Event e)
+    public partial class TriContourTerrainAuthoringEditor
     {
-        return e.type == EventType.MouseDown &&
-               e.button == 0 &&
-               e.alt &&
-               !e.shift &&
-               !e.control &&
-               !e.command;
-    }
-
-    void HandleEyedropperAtWorld(Vector3 world, Event e)
-    {
-        if (authoring.TryPickNearestTriangleMaterialAtWorld(world, out int pickedMaterialId, out _) &&
-            pickedMaterialId != authoring.brushMaterialId)
+        static bool IsEyedropperEvent(Event e)
         {
-            Undo.RecordObject(authoring, "Pick Triangle Material");
-            authoring.brushMaterialId = Mathf.Max(0, pickedMaterialId);
-            MarkAuthoringDirty();
+            return e.type == EventType.MouseDown &&
+                   e.button == 0 &&
+                   e.alt &&
+                   !e.shift &&
+                   !e.control &&
+                   !e.command;
         }
 
-        e.Use();
-        SceneView.RepaintAll();
-    }
-
-    void HandleBrushToolModeShortcut(Event e)
-    {
-        if (e.type != EventType.KeyDown || e.alt || e.control || e.command)
-            return;
-
-        TriMaterialBrushToolMode mode;
-        switch (e.keyCode)
+        void HandleEyedropperAtWorld(Vector3 world, Event e)
         {
-            case KeyCode.C:
-                mode = TriMaterialBrushToolMode.Circle;
-                break;
-            case KeyCode.X:
-                mode = TriMaterialBrushToolMode.Box;
-                break;
-            case KeyCode.L:
-                mode = TriMaterialBrushToolMode.Lasso;
-                break;
-            case KeyCode.G:
-                mode = TriMaterialBrushToolMode.FloodFill;
-                break;
-            default:
+            if (authoring.TryPickNearestTriangleMaterialAtWorld(world, out int pickedMaterialId, out _) &&
+                pickedMaterialId != authoring.brushMaterialId)
+            {
+                Undo.RecordObject(authoring, "Pick Triangle Material");
+                authoring.brushMaterialId = Mathf.Max(0, pickedMaterialId);
+                MarkAuthoringDirty();
+            }
+
+            e.Use();
+            SceneView.RepaintAll();
+        }
+
+        void HandleBrushToolModeShortcut(Event e)
+        {
+            if (e.type != EventType.KeyDown || e.alt || e.control || e.command)
                 return;
-        }
 
-        if (authoring.materialBrushToolMode == mode)
-            return;
+            TriMaterialBrushToolMode mode;
+            switch (e.keyCode)
+            {
+                case KeyCode.C:
+                    mode = TriMaterialBrushToolMode.Circle;
+                    break;
+                case KeyCode.X:
+                    mode = TriMaterialBrushToolMode.Box;
+                    break;
+                case KeyCode.L:
+                    mode = TriMaterialBrushToolMode.Lasso;
+                    break;
+                case KeyCode.G:
+                    mode = TriMaterialBrushToolMode.FloodFill;
+                    break;
+                default:
+                    return;
+            }
 
-        Undo.RecordObject(authoring, "Change Brush Tool Mode");
-        authoring.materialBrushToolMode = mode;
-        MarkAuthoringDirty();
-        e.Use();
-        SceneView.RepaintAll();
-    }
+            if (authoring.materialBrushToolMode == mode)
+                return;
 
-    void HandleBrushMaterialIdShortcut(Event e)
-    {
-        if (e.type != EventType.KeyDown || e.alt || e.control || e.command)
-            return;
-
-        if (!TryMapBrushShortcutToMaterialId(e.keyCode, out int materialId))
-            return;
-
-        if (materialId != authoring.brushMaterialId)
-        {
-            Undo.RecordObject(authoring, "Change Brush Material ID");
-            authoring.brushMaterialId = materialId;
+            Undo.RecordObject(authoring, "Change Brush Tool Mode");
+            authoring.materialBrushToolMode = mode;
             MarkAuthoringDirty();
+            e.Use();
+            SceneView.RepaintAll();
         }
 
-        e.Use();
-        SceneView.RepaintAll();
-    }
-
-    static bool TryMapBrushShortcutToMaterialId(KeyCode key, out int materialId)
-    {
-        materialId = -1;
-        switch (key)
+        void HandleBrushMaterialIdShortcut(Event e)
         {
-            case KeyCode.Alpha1:
-            case KeyCode.Keypad1: materialId = 1; return true;
-            case KeyCode.Alpha2:
-            case KeyCode.Keypad2: materialId = 2; return true;
-            case KeyCode.Alpha3:
-            case KeyCode.Keypad3: materialId = 3; return true;
-            case KeyCode.Alpha4:
-            case KeyCode.Keypad4: materialId = 4; return true;
-            case KeyCode.Alpha5:
-            case KeyCode.Keypad5: materialId = 5; return true;
-            case KeyCode.Alpha6:
-            case KeyCode.Keypad6: materialId = 6; return true;
-            case KeyCode.Alpha7:
-            case KeyCode.Keypad7: materialId = 7; return true;
-            case KeyCode.Alpha8:
-            case KeyCode.Keypad8: materialId = 8; return true;
-            case KeyCode.Alpha9:
-            case KeyCode.Keypad9: materialId = 9; return true;
-            default:
-                return false;
+            if (e.type != EventType.KeyDown || e.alt || e.control || e.command)
+                return;
+
+            if (!TryMapBrushShortcutToMaterialId(e.keyCode, out int materialId))
+                return;
+
+            if (materialId != authoring.brushMaterialId)
+            {
+                Undo.RecordObject(authoring, "Change Brush Material ID");
+                authoring.brushMaterialId = materialId;
+                MarkAuthoringDirty();
+            }
+
+            e.Use();
+            SceneView.RepaintAll();
         }
-    }
 
-    int ResolveTargetMaterialId(Event e)
-    {
-        bool erasing = e != null && e.shift && !e.alt && !e.control && !e.command;
-        return erasing ? 0 : Mathf.Max(0, authoring.brushMaterialId);
-    }
-
-    void ResetBrushTransientState()
-    {
-        if (brushStrokeActive)
+        static bool TryMapBrushShortcutToMaterialId(KeyCode key, out int materialId)
         {
-            EndBrushUndoGroup();
-            brushStrokeActive = false;
+            materialId = -1;
+            switch (key)
+            {
+                case KeyCode.Alpha1:
+                case KeyCode.Keypad1: materialId = 1; return true;
+                case KeyCode.Alpha2:
+                case KeyCode.Keypad2: materialId = 2; return true;
+                case KeyCode.Alpha3:
+                case KeyCode.Keypad3: materialId = 3; return true;
+                case KeyCode.Alpha4:
+                case KeyCode.Keypad4: materialId = 4; return true;
+                case KeyCode.Alpha5:
+                case KeyCode.Keypad5: materialId = 5; return true;
+                case KeyCode.Alpha6:
+                case KeyCode.Keypad6: materialId = 6; return true;
+                case KeyCode.Alpha7:
+                case KeyCode.Keypad7: materialId = 7; return true;
+                case KeyCode.Alpha8:
+                case KeyCode.Keypad8: materialId = 8; return true;
+                case KeyCode.Alpha9:
+                case KeyCode.Keypad9: materialId = 9; return true;
+                default:
+                    return false;
+            }
         }
 
-        boxSelectionActive = false;
-        lassoSelectionActive = false;
-        lassoPointsGui.Clear();
-    }
+        int ResolveTargetMaterialId(Event e)
+        {
+            bool erasing = e != null && e.shift && !e.alt && !e.control && !e.command;
+            return erasing ? 0 : Mathf.Max(0, authoring.brushMaterialId);
+        }
 
-    void BeginBrushUndoGroup(string actionName)
-    {
-        Undo.IncrementCurrentGroup();
-        brushUndoGroup = Undo.GetCurrentGroup();
-        Undo.SetCurrentGroupName(actionName);
-        Undo.RecordObject(authoring, actionName);
-    }
+        void ResetBrushTransientState()
+        {
+            if (brushStrokeActive)
+            {
+                EndBrushUndoGroup();
+                brushStrokeActive = false;
+            }
 
-    void EndBrushUndoGroup()
-    {
-        if (brushUndoGroup < 0)
-            return;
+            boxSelectionActive = false;
+            lassoSelectionActive = false;
+            lassoPointsGui.Clear();
+        }
 
-        Undo.CollapseUndoOperations(brushUndoGroup);
-        brushUndoGroup = -1;
+        void BeginBrushUndoGroup(string actionName)
+        {
+            Undo.IncrementCurrentGroup();
+            brushUndoGroup = Undo.GetCurrentGroup();
+            Undo.SetCurrentGroupName(actionName);
+            Undo.RecordObject(authoring, actionName);
+        }
+
+        void EndBrushUndoGroup()
+        {
+            if (brushUndoGroup < 0)
+                return;
+
+            Undo.CollapseUndoOperations(brushUndoGroup);
+            brushUndoGroup = -1;
+        }
     }
 }

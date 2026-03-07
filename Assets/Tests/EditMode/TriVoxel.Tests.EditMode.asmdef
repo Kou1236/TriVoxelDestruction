@@ -1,0 +1,22 @@
+{
+  "name": "TriVoxel.Tests.EditMode",
+  "rootNamespace": "TriVoxel.Tests.EditMode",
+  "references": [
+    "TriVoxel.Runtime",
+    "TriVoxel.Experimental.Volume3D"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": false,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false,
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ]
+}

@@ -1,33 +1,36 @@
 using UnityEngine;
 
-public static class TriConfigProvider
+namespace TriVoxel.Runtime
 {
-    private static TriDestructionConfig generatedDefaultConfig;
-    private static bool loggedMissingConfigWarning;
-
-    public static TriDestructionConfig Resolve(TriDestructionConfig configured)
+    public static class TriConfigProvider
     {
-        if (configured)
-        {
-            configured.EnsureMaterialProfileCompatibility();
-            return configured;
-        }
+        private static TriDestructionConfig generatedDefaultConfig;
+        private static bool loggedMissingConfigWarning;
 
-        if (!generatedDefaultConfig)
+        public static TriDestructionConfig Resolve(TriDestructionConfig configured)
         {
-            generatedDefaultConfig = ScriptableObject.CreateInstance<TriDestructionConfig>();
-            generatedDefaultConfig.name = "GeneratedDefaultTriDestructionConfig";
-            generatedDefaultConfig.hideFlags = HideFlags.DontSave;
-        }
+            if (configured)
+            {
+                configured.EnsureMaterialProfileCompatibility();
+                return configured;
+            }
 
-        if (!loggedMissingConfigWarning)
-        {
-            Debug.LogWarning(
-                "[TriConfigProvider] No TriDestructionConfig asset was assigned. Falling back to an in-memory default config.");
-            loggedMissingConfigWarning = true;
-        }
+            if (!generatedDefaultConfig)
+            {
+                generatedDefaultConfig = ScriptableObject.CreateInstance<TriDestructionConfig>();
+                generatedDefaultConfig.name = "GeneratedDefaultTriDestructionConfig";
+                generatedDefaultConfig.hideFlags = HideFlags.DontSave;
+            }
 
-        generatedDefaultConfig.EnsureMaterialProfileCompatibility();
-        return generatedDefaultConfig;
+            if (!loggedMissingConfigWarning)
+            {
+                Debug.LogWarning(
+                    "[TriConfigProvider] No TriDestructionConfig asset was assigned. Falling back to an in-memory default config.");
+                loggedMissingConfigWarning = true;
+            }
+
+            generatedDefaultConfig.EnsureMaterialProfileCompatibility();
+            return generatedDefaultConfig;
+        }
     }
 }

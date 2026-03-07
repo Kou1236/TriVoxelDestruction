@@ -1,13 +1,17 @@
 using UnityEngine;
 
 // Legacy placeholder kept only to strip old scene/prefab components without leaving Missing Script references.
-public class TriDestructionDebugHUD : MonoBehaviour
+
+namespace TriVoxel.Runtime
 {
-    void Awake()
+    public class TriDestructionDebugHUD : MonoBehaviour
     {
-        if (Application.isPlaying)
-            Destroy(this);
-        else
-            enabled = false;
+        void Awake()
+        {
+            if (UnityEngine.Application.isPlaying)
+                Destroy(this);
+            else
+                enabled = false;
+        }
     }
 }

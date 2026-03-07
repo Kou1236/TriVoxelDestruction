@@ -1,35 +1,39 @@
-﻿using System;
+using System;
 using UnityEditor;
 using UnityEngine;
+using TriVoxel.Runtime;
 
-static class TriEditorObjectUtility
+namespace TriVoxel.Editor
 {
-    public static void ExecuteUndoableAction(UnityEngine.Object target, string undoName, Action action, bool saveAssets = false)
+    static class TriEditorObjectUtility
     {
-        if (!target || action == null)
-            return;
+        public static void ExecuteUndoableAction(UnityEngine.Object target, string undoName, Action action, bool saveAssets = false)
+        {
+            if (!target || action == null)
+                return;
 
-        Undo.RecordObject(target, undoName);
-        action();
-        MarkDirty(target, saveAssets);
-    }
+            Undo.RecordObject(target, undoName);
+            action();
+            MarkDirty(target, saveAssets);
+        }
 
-    public static void MarkDirty(UnityEngine.Object target, bool saveAssets = false)
-    {
-        if (!target)
-            return;
+        public static void MarkDirty(UnityEngine.Object target, bool saveAssets = false)
+        {
+            if (!target)
+                return;
 
-        EditorUtility.SetDirty(target);
-        if (saveAssets)
-            AssetDatabase.SaveAssets();
-    }
+            EditorUtility.SetDirty(target);
+            if (saveAssets)
+                AssetDatabase.SaveAssets();
+        }
 
-    public static bool ValidateOrShowDialog(bool isValid, string title, string message)
-    {
-        if (isValid)
-            return true;
+        public static bool ValidateOrShowDialog(bool isValid, string title, string message)
+        {
+            if (isValid)
+                return true;
 
-        EditorUtility.DisplayDialog(title, message, "OK");
-        return false;
+            EditorUtility.DisplayDialog(title, message, "OK");
+            return false;
+        }
     }
 }

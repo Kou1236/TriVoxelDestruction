@@ -1,390 +1,323 @@
 using System.Collections.Generic;
 using UnityEngine;
+using TriVoxel.Runtime.Application.Streaming;
 
-public partial class TriTerrainBatchManager : MonoBehaviour
+namespace TriVoxel.Runtime
 {
-    struct SourceTerrainState
+    public partial class TriTerrainBatchManager : MonoBehaviour
     {
-        public GameObject gameObject;
-        public bool wasActive;
-    }
+        [Header("Source")]
+        public TriTerrainBatchAsset batchAsset;
+        public GameObject terrainPrefab;
 
-    [Header("Source")]
-    public TriTerrainBatchAsset batchAsset;
-    public GameObject terrainPrefab;
+        [Header("Spawn")]
+        public Transform terrainRoot;
+        public bool loadOnAwake = true;
+        public bool unloadOnDestroy = true;
+        public bool clearBeforeLoad = true;
+        public bool disableExistingSourceTerrainsOnLoad = true;
+        public bool useEntryIdAsName = true;
 
-    [Header("Spawn")]
-    public Transform terrainRoot;
-    public bool loadOnAwake = true;
-    public bool unloadOnDestroy = true;
-    public bool clearBeforeLoad = true;
-    public bool disableExistingSourceTerrainsOnLoad = true;
-    public bool useEntryIdAsName = true;
+        readonly TriTerrainInstanceRegistry terrainRegistry = new TriTerrainInstanceRegistry();
 
-    readonly List<GameObject> spawnedTerrains = new List<GameObject>(32);
-    readonly Dictionary<string, GameObject> terrainById = new Dictionary<string, GameObject>(32);
-    readonly List<SourceTerrainState> hiddenSourceTerrains = new List<SourceTerrainState>(32);
+        public int SpawnedCount => terrainRegistry.SpawnedCount;
 
-    public int SpawnedCount => spawnedTerrains.Count;
-
-    void Awake()
-    {
-        if (enableDistanceStreaming)
+        void Awake()
         {
-            if (loadOnAwake)
-                ScheduleInitialStreamingRefresh();
-            return;
-        }
-
-        if (loadOnAwake)
-            LoadAll();
-    }
-
-    public void LoadAll()
-    {
-        if (enableDistanceStreaming)
-        {
-            RefreshStreamingNow();
-            return;
-        }
-
-        if (!batchAsset)
-        {
-            Debug.LogWarning("[TriTerrainBatchManager] Missing batchAsset.", this);
-            return;
-        }
-
-        if (clearBeforeLoad)
-            UnloadAll();
-
-        ValidatePrefabConfiguration();
-
-        Transform parent = terrainRoot ? terrainRoot : transform;
-        LoadMatchingEntries(batchAsset.entries, parent, null, false);
-    }
-
-    public void UnloadAll()
-    {
-        for (int i = spawnedTerrains.Count - 1; i >= 0; i--)
-        {
-            GameObject go = spawnedTerrains[i];
-            if (!go)
-                continue;
-
-            if (Application.isPlaying)
-                Destroy(go);
-            else
-                DestroyImmediate(go);
-        }
-
-        spawnedTerrains.Clear();
-        terrainById.Clear();
-        RestoreHiddenSourceTerrains();
-    }
-
-    public bool ReloadTerrain(string id)
-    {
-        if (string.IsNullOrEmpty(id) || !terrainById.TryGetValue(id, out GameObject instance) || !instance)
-            return false;
-
-        int entryIndex = FindEntryIndexById(id);
-        if (entryIndex < 0)
-            return false;
-
-        TriTerrainBatchEntry entry = batchAsset.entries[entryIndex];
-        TriContourTerrainLoader loader = instance.GetComponent<TriContourTerrainLoader>();
-        if (!loader)
-            return false;
-
-        loader.terrainAsset = entry.terrainAsset;
-        if (entry.materialOverride)
-            ApplyMaterialOverride(instance, entry.materialOverride);
-
-        return loader.ApplyTerrain();
-    }
-
-    public bool SetTerrainActive(string id, bool active)
-    {
-        if (string.IsNullOrEmpty(id) || !terrainById.TryGetValue(id, out GameObject instance) || !instance)
-            return false;
-
-        instance.SetActive(active);
-        return true;
-    }
-
-    public bool TryGetTerrain(string id, out GameObject terrainObject)
-    {
-        if (string.IsNullOrEmpty(id))
-        {
-            terrainObject = null;
-            return false;
-        }
-
-        if (terrainById.TryGetValue(id, out terrainObject) && terrainObject)
-            return true;
-
-        terrainObject = null;
-        return false;
-    }
-
-    public int LoadGroup(string groupTag)
-    {
-        if (enableDistanceStreaming)
-        {
-            RefreshStreamingNow();
-            return 0;
-        }
-
-        if (!batchAsset || string.IsNullOrEmpty(groupTag))
-            return 0;
-
-        ValidatePrefabConfiguration();
-
-        Transform parent = terrainRoot ? terrainRoot : transform;
-        return LoadMatchingEntries(batchAsset.entries, parent, groupTag, true);
-    }
-
-    public int UnloadGroup(string groupTag)
-    {
-        if (string.IsNullOrEmpty(groupTag) || !batchAsset)
-            return 0;
-
-        int removed = 0;
-        List<TriTerrainBatchEntry> entries = batchAsset.entries;
-        for (int i = 0; i < entries.Count; i++)
-        {
-            TriTerrainBatchEntry entry = entries[i];
-            if (entry == null)
-                continue;
-            if (!string.Equals(entry.groupTag, groupTag))
-                continue;
-
-            string id = BuildStableEntryId(entry, i);
-            if (UnloadTerrainById(id))
-                removed++;
-        }
-
-        return removed;
-    }
-
-    void OnDestroy()
-    {
-        if (unloadOnDestroy)
-            UnloadAll();
-    }
-
-    void ValidatePrefabConfiguration()
-    {
-        if (!terrainPrefab)
-            return;
-
-        TriContourTerrainLoader prefabLoader = terrainPrefab.GetComponent<TriContourTerrainLoader>();
-        if (prefabLoader && prefabLoader.applyOnAwake)
-        {
-            Debug.LogWarning(
-                "[TriTerrainBatchManager] terrainPrefab has TriContourTerrainLoader.applyOnAwake enabled. " +
-                "Set it to false on the prefab to avoid double apply or startup warnings.",
-                this);
-        }
-    }
-
-    void HideExistingSourceTerrains(Transform parent)
-    {
-        if (!disableExistingSourceTerrainsOnLoad || !parent || hiddenSourceTerrains.Count > 0)
-            return;
-
-        TriContourTerrainLoader[] loaders = parent.GetComponentsInChildren<TriContourTerrainLoader>(true);
-        if (loaders == null || loaders.Length == 0)
-            return;
-
-        HashSet<int> spawnedIds = new HashSet<int>();
-        for (int i = 0; i < spawnedTerrains.Count; i++)
-        {
-            GameObject spawned = spawnedTerrains[i];
-            if (spawned)
-                spawnedIds.Add(spawned.GetInstanceID());
-        }
-
-        for (int i = 0; i < loaders.Length; i++)
-        {
-            TriContourTerrainLoader loader = loaders[i];
-            if (!loader)
-                continue;
-
-            GameObject source = loader.gameObject;
-            if (!source || spawnedIds.Contains(source.GetInstanceID()))
-                continue;
-            if (source == parent.gameObject)
-                continue;
-            if (source.GetComponent<TriVolumeTerrainAuthoring>() || source.GetComponent<TriVolumeTerrainLoader>())
-                continue;
-
-            hiddenSourceTerrains.Add(new SourceTerrainState
+            if (enableDistanceStreaming)
             {
-                gameObject = source,
-                wasActive = source.activeSelf,
-            });
+                if (loadOnAwake)
+                    ScheduleInitialStreamingRefresh();
+                return;
+            }
 
-            source.SetActive(false);
-        }
-    }
-
-    void RestoreHiddenSourceTerrains()
-    {
-        if (hiddenSourceTerrains.Count == 0)
-            return;
-
-        for (int i = hiddenSourceTerrains.Count - 1; i >= 0; i--)
-        {
-            SourceTerrainState state = hiddenSourceTerrains[i];
-            if (!state.gameObject)
-                continue;
-
-            state.gameObject.SetActive(state.wasActive);
+            if (loadOnAwake)
+                LoadAll();
         }
 
-        hiddenSourceTerrains.Clear();
-    }
-
-    bool UnloadTerrainById(string id)
-    {
-        if (string.IsNullOrEmpty(id) || !terrainById.TryGetValue(id, out GameObject instance) || !instance)
-            return false;
-
-        terrainById.Remove(id);
-        spawnedTerrains.Remove(instance);
-        if (Application.isPlaying)
-            Destroy(instance);
-        else
-            DestroyImmediate(instance);
-        return true;
-    }
-
-    GameObject CreateTerrainInstance(Transform parent)
-    {
-        if (!terrainPrefab)
+        public void LoadAll()
         {
-            Debug.LogWarning("[TriTerrainBatchManager] terrainPrefab is null.", this);
-            return null;
+            if (enableDistanceStreaming)
+            {
+                RefreshStreamingNow();
+                return;
+            }
+
+            TriTerrainCatalog catalog = GetCatalog();
+            if (catalog.Entries == null)
+            {
+                Debug.LogWarning("[TriTerrainBatchManager] Missing batchAsset.", this);
+                return;
+            }
+
+            if (clearBeforeLoad)
+                UnloadAll();
+
+            ValidatePrefabConfiguration();
+
+            Transform parent = terrainRoot ? terrainRoot : transform;
+            LoadMatchingEntries(catalog, parent, null, false);
         }
 
-        return Instantiate(terrainPrefab, parent);
-    }
-
-    bool TrySpawnEntry(TriTerrainBatchEntry entry, string id, Transform parent)
-    {
-        bool initialActiveState = enableDistanceStreaming ? true : entry.activeOnLoad;
-        return TrySpawnEntry(entry, id, parent, initialActiveState);
-    }
-
-    bool TrySpawnEntry(TriTerrainBatchEntry entry, string id, Transform parent, bool initialActiveState)
-    {
-        GameObject instance = CreateTerrainInstance(parent);
-        if (!instance)
-            return false;
-
-        if (useEntryIdAsName)
-            instance.name = id;
-
-        Transform tr = instance.transform;
-        tr.localPosition = entry.localPosition;
-        tr.localRotation = Quaternion.Euler(entry.localEulerAngles);
-        tr.localScale = entry.localScale == Vector3.zero ? Vector3.one : entry.localScale;
-
-        TriContourTerrainLoader loader = instance.GetComponent<TriContourTerrainLoader>();
-        if (!loader)
-            loader = instance.AddComponent<TriContourTerrainLoader>();
-
-        loader.applyOnAwake = false;
-        loader.terrainAsset = entry.terrainAsset;
-        if (entry.materialOverride)
-            ApplyMaterialOverride(instance, entry.materialOverride);
-
-        if (!loader.ApplyTerrain())
+        public void UnloadAll()
         {
-            if (Application.isPlaying)
+            terrainRegistry.DestroyTrackedTerrains(DestroyRuntimeObject);
+            RestoreHiddenSourceTerrains();
+            ClearStreamingCache();
+        }
+
+        public bool ReloadTerrain(string id)
+        {
+            if (!terrainRegistry.TryGetTerrain(id, out GameObject instance) || !instance)
+                return false;
+
+            TriTerrainCatalog catalog = GetCatalog();
+            if (!catalog.TryGetEntryById(id, out TriTerrainBatchEntry entry, out _))
+                return false;
+
+            ITriTerrainRuntimeLoader loader = TriTerrainSpawnService.ResolveTerrainRuntimeLoader(instance);
+            if (loader == null)
+                return false;
+
+            if (!TriTerrainSpawnService.TryAssignTerrainAsset(loader, entry.TerrainAssetObject, this))
+                return false;
+            if (entry.materialOverride)
+                TriTerrainSpawnService.ApplyMaterialOverride(instance, entry.materialOverride);
+
+            return loader.ApplyTerrain();
+        }
+
+        public bool SetTerrainActive(string id, bool active)
+        {
+            if (!terrainRegistry.TryGetTerrain(id, out GameObject instance) || !instance)
+                return false;
+
+            instance.SetActive(active);
+            return true;
+        }
+
+        public bool TryGetTerrain(string id, out GameObject terrainObject)
+        {
+            return terrainRegistry.TryGetTerrain(id, out terrainObject);
+        }
+
+        public int LoadGroup(string groupTag)
+        {
+            if (enableDistanceStreaming)
+            {
+                RefreshStreamingNow();
+                return 0;
+            }
+
+            TriTerrainCatalog catalog = GetCatalog();
+            if (catalog.Entries == null || string.IsNullOrEmpty(groupTag))
+                return 0;
+
+            ValidatePrefabConfiguration();
+
+            Transform parent = terrainRoot ? terrainRoot : transform;
+            return LoadMatchingEntries(catalog, parent, groupTag, true);
+        }
+
+        public int UnloadGroup(string groupTag)
+        {
+            TriTerrainCatalog catalog = GetCatalog();
+            if (string.IsNullOrEmpty(groupTag) || catalog.Entries == null)
+                return 0;
+
+            int removed = 0;
+            var entries = catalog.Entries;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                TriTerrainBatchEntry entry = entries[i];
+                if (entry == null)
+                    continue;
+                if (!string.Equals(entry.groupTag, groupTag))
+                    continue;
+
+                string id = catalog.BuildStableEntryId(entry, i);
+                if (UnloadTerrainById(id))
+                    removed++;
+            }
+
+            return removed;
+        }
+
+        void OnDestroy()
+        {
+            if (unloadOnDestroy)
+                UnloadAll();
+        }
+
+        void ValidatePrefabConfiguration()
+        {
+            TriTerrainSpawnService.ValidatePrefabConfiguration(terrainPrefab, this);
+        }
+
+        void HideExistingSourceTerrains(Transform parent)
+        {
+            if (!disableExistingSourceTerrainsOnLoad || !parent || terrainRegistry.HasHiddenSourceTerrains)
+                return;
+
+            MonoBehaviour[] loaders = parent.GetComponentsInChildren<MonoBehaviour>(true);
+            if (loaders == null || loaders.Length == 0)
+                return;
+
+            HashSet<int> seenSourceIds = new HashSet<int>();
+            HashSet<int> spawnedIds = terrainRegistry.BuildSpawnedInstanceIdSet();
+
+            for (int i = 0; i < loaders.Length; i++)
+            {
+                MonoBehaviour loaderComponent = loaders[i];
+                if (!loaderComponent || !(loaderComponent is ITriTerrainRuntimeLoader))
+                    continue;
+
+                GameObject source = loaderComponent.gameObject;
+                if (!source || spawnedIds.Contains(source.GetInstanceID()))
+                    continue;
+                if (!seenSourceIds.Add(source.GetInstanceID()))
+                    continue;
+                if (source == parent.gameObject)
+                    continue;
+                if (TriTerrainSpawnService.HasSourceVisibilityExemptMarker(source))
+                    continue;
+
+                terrainRegistry.TryTrackHiddenSource(source);
+                source.SetActive(false);
+            }
+        }
+
+        void RestoreHiddenSourceTerrains()
+        {
+            terrainRegistry.RestoreHiddenSourceTerrains();
+        }
+
+        bool UnloadTerrainById(string id)
+        {
+            if (!terrainRegistry.Unregister(id, out GameObject instance) || !instance)
+                return false;
+
+            DestroyRuntimeObject(instance);
+            return true;
+        }
+
+        static void DestroyRuntimeObject(GameObject instance)
+        {
+            if (!instance)
+                return;
+
+            if (UnityEngine.Application.isPlaying)
                 Destroy(instance);
             else
                 DestroyImmediate(instance);
-            return false;
         }
 
-        if (enableDistanceStreaming)
+        bool TrySpawnEntry(TriTerrainBatchEntry entry, string id, Transform parent)
         {
-            TriDestructionOrchestrator orchestrator = instance.GetComponent<TriDestructionOrchestrator>();
-            if (orchestrator)
-                orchestrator.EnsureRuntimeInitialized();
+            bool initialActiveState = enableDistanceStreaming ? true : entry.activeOnLoad;
+            return TrySpawnEntry(entry, id, parent, initialActiveState);
         }
 
-        instance.SetActive(initialActiveState);
-        spawnedTerrains.Add(instance);
-        terrainById[id] = instance;
-        return true;
-    }
-
-    static void ApplyMaterialOverride(GameObject instance, Material materialOverride)
-    {
-        if (!instance || !materialOverride)
-            return;
-
-        MeshRenderer mr = instance.GetComponent<MeshRenderer>();
-        if (!mr)
-            return;
-
-        mr.sharedMaterial = materialOverride;
-    }
-
-    int LoadMatchingEntries(List<TriTerrainBatchEntry> entries, Transform parent, string requiredGroupTag, bool filterByGroup)
-    {
-        if (entries == null || entries.Count == 0)
-            return 0;
-
-        HideExistingSourceTerrains(parent);
-
-        int loaded = 0;
-        for (int i = 0; i < entries.Count; i++)
+        bool TrySpawnEntry(TriTerrainBatchEntry entry, string id, Transform parent, bool initialActiveState)
         {
-            TriTerrainBatchEntry entry = entries[i];
-            if (entry == null || !entry.terrainAsset)
-                continue;
-            if (filterByGroup && !string.Equals(entry.groupTag, requiredGroupTag))
-                continue;
+            GameObject instance = TriTerrainSpawnService.CreateTerrainInstance(terrainPrefab, parent, this);
+            if (!instance)
+                return false;
 
-            string id = BuildStableEntryId(entry, i);
-            if (terrainById.ContainsKey(id))
+            if (useEntryIdAsName)
+                instance.name = id;
+
+            Transform tr = instance.transform;
+            tr.localPosition = entry.localPosition;
+            tr.localRotation = Quaternion.Euler(entry.localEulerAngles);
+            tr.localScale = entry.localScale == Vector3.zero ? Vector3.one : entry.localScale;
+
+            ITriTerrainRuntimeLoader loader = TriTerrainSpawnService.ResolveTerrainRuntimeLoader(instance);
+            if (loader == null)
             {
-                if (!filterByGroup)
-                    Debug.LogWarning($"[TriTerrainBatchManager] Duplicate terrain id '{id}' skipped.", this);
-                continue;
+                if (entry.terrainAsset)
+                    loader = instance.AddComponent<TriContourTerrainLoader>();
+                else
+                {
+                    Debug.LogWarning(
+                        $"[TriTerrainBatchManager] terrainPrefab has no compatible runtime loader for asset '{entry.TerrainAssetName}'.",
+                        this);
+                }
             }
 
-            if (TrySpawnEntry(entry, id, parent))
-                loaded++;
+            if (loader == null)
+            {
+                if (UnityEngine.Application.isPlaying)
+                    Destroy(instance);
+                else
+                    DestroyImmediate(instance);
+                return false;
+            }
+
+            loader.ApplyOnAwake = false;
+            if (!TriTerrainSpawnService.TryAssignTerrainAsset(loader, entry.TerrainAssetObject, this))
+            {
+                if (UnityEngine.Application.isPlaying)
+                    Destroy(instance);
+                else
+                    DestroyImmediate(instance);
+                return false;
+            }
+            if (entry.materialOverride)
+                TriTerrainSpawnService.ApplyMaterialOverride(instance, entry.materialOverride);
+
+            if (!loader.ApplyTerrain())
+            {
+                if (UnityEngine.Application.isPlaying)
+                    Destroy(instance);
+                else
+                    DestroyImmediate(instance);
+                return false;
+            }
+
+            if (enableDistanceStreaming)
+                TriTerrainSpawnService.EnsureRuntimeInitialized(instance);
+
+            instance.SetActive(initialActiveState);
+            terrainRegistry.Register(id, instance);
+            return true;
         }
 
-        return loaded;
-    }
-
-    string BuildStableEntryId(TriTerrainBatchEntry entry, int index)
-    {
-        string id = entry != null ? entry.id : null;
-        if (!string.IsNullOrWhiteSpace(id))
-            return id.Trim();
-
-        return $"terrain_{index}";
-    }
-
-    int FindEntryIndexById(string id)
-    {
-        if (!batchAsset || batchAsset.entries == null || string.IsNullOrEmpty(id))
-            return -1;
-
-        for (int i = 0; i < batchAsset.entries.Count; i++)
+        int LoadMatchingEntries(TriTerrainCatalog catalog, Transform parent, string requiredGroupTag, bool filterByGroup)
         {
-            if (BuildStableEntryId(batchAsset.entries[i], i) == id)
-                return i;
+            var entries = catalog.Entries;
+            if (entries == null || entries.Count == 0)
+                return 0;
+
+            HideExistingSourceTerrains(parent);
+
+            int loaded = 0;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                TriTerrainBatchEntry entry = entries[i];
+                if (!TriTerrainAssetUtility.HasTerrainAsset(entry))
+                    continue;
+                if (filterByGroup && !string.Equals(entry.groupTag, requiredGroupTag))
+                    continue;
+
+                string id = catalog.BuildStableEntryId(entry, i);
+                if (terrainRegistry.ContainsId(id))
+                {
+                    if (!filterByGroup)
+                        Debug.LogWarning($"[TriTerrainBatchManager] Duplicate terrain id '{id}' skipped.", this);
+                    continue;
+                }
+
+                if (TrySpawnEntry(entry, id, parent))
+                    loaded++;
+            }
+
+            return loaded;
         }
 
-        return -1;
+        TriTerrainCatalog GetCatalog()
+        {
+            return new TriTerrainCatalog(batchAsset);
+        }
     }
 }

@@ -1,27 +1,30 @@
 using UnityEngine;
 
-[DisallowMultipleComponent]
-public sealed class TriCollapseChunkAssetOwner : MonoBehaviour
+namespace TriVoxel.Runtime
 {
-    public Mesh runtimeMesh;
-    public TriGameplayPresentationConfig runtimePresentationConfig;
-
-    void OnDestroy()
+    [DisallowMultipleComponent]
+    public sealed class TriCollapseChunkAssetOwner : MonoBehaviour
     {
-        DestroyRuntimeObject(runtimeMesh);
-        DestroyRuntimeObject(runtimePresentationConfig);
-        runtimeMesh = null;
-        runtimePresentationConfig = null;
-    }
+        public Mesh runtimeMesh;
+        public TriGameplayPresentationConfig runtimePresentationConfig;
 
-    static void DestroyRuntimeObject(Object obj)
-    {
-        if (!obj)
-            return;
+        void OnDestroy()
+        {
+            DestroyRuntimeObject(runtimeMesh);
+            DestroyRuntimeObject(runtimePresentationConfig);
+            runtimeMesh = null;
+            runtimePresentationConfig = null;
+        }
 
-        if (Application.isPlaying)
-            Object.Destroy(obj);
-        else
-            Object.DestroyImmediate(obj);
+        static void DestroyRuntimeObject(Object obj)
+        {
+            if (!obj)
+                return;
+
+            if (UnityEngine.Application.isPlaying)
+                Object.Destroy(obj);
+            else
+                Object.DestroyImmediate(obj);
+        }
     }
 }

@@ -1,14 +1,17 @@
 using UnityEngine;
 
-public static class TriMeshColliderUtil
+namespace TriVoxel.Runtime
 {
-    public static void RebindSharedMesh(MeshCollider collider, Mesh mesh, bool forceClearFirst = true)
+    public static class TriMeshColliderUtil
     {
-        if (!collider)
-            return;
+        public static void RebindSharedMesh(MeshCollider collider, Mesh mesh, bool forceClearFirst = true)
+        {
+            if (!collider)
+                return;
 
-        if (forceClearFirst)
-            collider.sharedMesh = null;
-        collider.sharedMesh = mesh;
+            if (forceClearFirst)
+                collider.sharedMesh = null;
+            collider.sharedMesh = mesh;
+        }
     }
 }

@@ -1,0 +1,16 @@
+{
+  "name": "TriVoxel.Experimental.Volume3D",
+  "rootNamespace": "TriVoxel.Experimental.Volume3D",
+  "references": [
+    "TriVoxel.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

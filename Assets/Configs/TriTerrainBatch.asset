@@ -14,15 +14,17 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   entries:
   - id: TriGround_1
-    terrainAsset: {fileID: 11400000, guid: 0a3fc06622dbd0545af36e5b5051cf82, type: 2}
-    localPosition: {x: -16.1, y: 23.6, z: 0}
+    terrainAssetObject: {fileID: 11400000, guid: 0a3fc06622dbd0545af36e5b5051cf82,
+      type: 2}
+    localPosition: {x: -14.78, y: 25.2, z: 0}
     localEulerAngles: {x: -0, y: 0, z: 0}
     localScale: {x: 1, y: 1, z: 1}
     materialOverride: {fileID: 2100000, guid: bbe932dc605404c49890a681a5a090e9, type: 2}
     activeOnLoad: 1
     groupTag: 
   - id: TriGround_2
-    terrainAsset: {fileID: 11400000, guid: 39bafcb7576bc174c9dc95d599dfdb91, type: 2}
+    terrainAssetObject: {fileID: 11400000, guid: 39bafcb7576bc174c9dc95d599dfdb91,
+      type: 2}
     localPosition: {x: -55.93, y: 28.22, z: 0}
     localEulerAngles: {x: -0, y: 0, z: 0}
     localScale: {x: 1, y: 1, z: 1}
@@ -30,7 +32,8 @@ MonoBehaviour:
     activeOnLoad: 1
     groupTag: 
   - id: TriGround_3
-    terrainAsset: {fileID: 11400000, guid: 55e55a9b83ac7404d8d5ce217bc69596, type: 2}
+    terrainAssetObject: {fileID: 11400000, guid: 55e55a9b83ac7404d8d5ce217bc69596,
+      type: 2}
     localPosition: {x: 34.34, y: 23.94, z: 0}
     localEulerAngles: {x: -0, y: 0, z: 0}
     localScale: {x: 1, y: 1, z: 1}

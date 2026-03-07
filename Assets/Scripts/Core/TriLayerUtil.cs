@@ -1,26 +1,29 @@
 using UnityEngine;
 
-public static class TriLayerUtil
+namespace TriVoxel.Runtime
 {
-    public static int ResolveLayerOrFallback(string layerName, int fallbackLayer)
+    public static class TriLayerUtil
     {
-        if (!string.IsNullOrEmpty(layerName))
+        public static int ResolveLayerOrFallback(string layerName, int fallbackLayer)
         {
-            int namedLayer = LayerMask.NameToLayer(layerName);
-            if (namedLayer >= 0)
-                return namedLayer;
+            if (!string.IsNullOrEmpty(layerName))
+            {
+                int namedLayer = LayerMask.NameToLayer(layerName);
+                if (namedLayer >= 0)
+                    return namedLayer;
+            }
+
+            return Mathf.Clamp(fallbackLayer, 0, 31);
         }
 
-        return Mathf.Clamp(fallbackLayer, 0, 31);
-    }
+        public static void SetLayerRecursively(Transform root, int layer)
+        {
+            if (!root)
+                return;
 
-    public static void SetLayerRecursively(Transform root, int layer)
-    {
-        if (!root)
-            return;
-
-        root.gameObject.layer = layer;
-        for (int i = 0; i < root.childCount; i++)
-            SetLayerRecursively(root.GetChild(i), layer);
+            root.gameObject.layer = layer;
+            for (int i = 0; i < root.childCount; i++)
+                SetLayerRecursively(root.GetChild(i), layer);
+        }
     }
 }

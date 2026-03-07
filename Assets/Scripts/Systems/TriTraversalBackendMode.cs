@@ -1,5 +1,8 @@
-public enum TriTraversalBackendMode
+namespace TriVoxel.Runtime
 {
-    MainThread = 0,
-    JobsBurstExperimental = 1
+    public enum TriTraversalBackendMode
+    {
+        MainThread = 0,
+        JobsBurstExperimental = 1
+    }
 }

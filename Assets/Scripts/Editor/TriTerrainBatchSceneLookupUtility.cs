@@ -1,79 +1,85 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
+using TriVoxel.Runtime;
+using TriVoxel.Runtime.Application.Streaming;
 
-static class TriTerrainBatchSceneLookupUtility
+namespace TriVoxel.Editor
 {
-    public static List<TriContourTerrainLoader> GatherSceneTerrainLoaders()
+    static class TriTerrainBatchSceneLookupUtility
     {
-        TriContourTerrainLoader[] allLoaders = Resources.FindObjectsOfTypeAll<TriContourTerrainLoader>();
-        List<TriContourTerrainLoader> results = new List<TriContourTerrainLoader>(allLoaders.Length);
-        HashSet<int> seen = new HashSet<int>();
-        for (int i = 0; i < allLoaders.Length; i++)
+        public static List<MonoBehaviour> GatherSceneTerrainLoaders()
         {
-            TriContourTerrainLoader loader = allLoaders[i];
-            if (!loader || !loader.terrainAsset)
-                continue;
-            if (!loader.gameObject.scene.IsValid())
-                continue;
-            if (EditorUtility.IsPersistent(loader))
-                continue;
-            if (!seen.Add(loader.gameObject.GetInstanceID()))
-                continue;
+            MonoBehaviour[] allBehaviours = Resources.FindObjectsOfTypeAll<MonoBehaviour>();
+            List<MonoBehaviour> results = new List<MonoBehaviour>(allBehaviours.Length);
+            HashSet<int> seen = new HashSet<int>();
+            for (int i = 0; i < allBehaviours.Length; i++)
+            {
+                MonoBehaviour loaderComponent = allBehaviours[i];
+                if (!loaderComponent || !(loaderComponent is ITriTerrainRuntimeLoader loader) || !loader.TerrainAssetObject)
+                    continue;
+                if (!loaderComponent.gameObject.scene.IsValid())
+                    continue;
+                if (EditorUtility.IsPersistent(loaderComponent))
+                    continue;
+                if (!seen.Add(loaderComponent.gameObject.GetInstanceID()))
+                    continue;
 
-            results.Add(loader);
+                results.Add(loaderComponent);
+            }
+
+            return results;
         }
 
-        return results;
-    }
+        public static List<MonoBehaviour> FindMatchingSceneTerrains(TriTerrainBatchAsset batchAsset)
+        {
+            List<MonoBehaviour> matches = new List<MonoBehaviour>();
+            if (!batchAsset || batchAsset.entries == null || batchAsset.entries.Count == 0)
+                return matches;
 
-    public static List<TriContourTerrainLoader> FindMatchingSceneTerrains(TriTerrainBatchAsset batchAsset)
-    {
-        List<TriContourTerrainLoader> matches = new List<TriContourTerrainLoader>();
-        if (!batchAsset || batchAsset.entries == null || batchAsset.entries.Count == 0)
+            HashSet<Object> terrainAssets = new HashSet<Object>();
+            for (int i = 0; i < batchAsset.entries.Count; i++)
+            {
+                TriTerrainBatchEntry entry = batchAsset.entries[i];
+                if (!TriTerrainAssetUtility.HasTerrainAsset(entry))
+                    continue;
+                terrainAssets.Add(entry.TerrainAssetObject);
+            }
+
+            if (terrainAssets.Count == 0)
+                return matches;
+
+            List<MonoBehaviour> sceneLoaders = GatherSceneTerrainLoaders();
+            for (int i = 0; i < sceneLoaders.Count; i++)
+            {
+                MonoBehaviour loaderComponent = sceneLoaders[i];
+                ITriTerrainRuntimeLoader loader = loaderComponent as ITriTerrainRuntimeLoader;
+                if (loader != null && terrainAssets.Contains(loader.TerrainAssetObject))
+                    matches.Add(loaderComponent);
+            }
+
             return matches;
-
-        HashSet<TriContourTerrainAsset> terrainAssets = new HashSet<TriContourTerrainAsset>();
-        for (int i = 0; i < batchAsset.entries.Count; i++)
-        {
-            TriTerrainBatchEntry entry = batchAsset.entries[i];
-            if (entry == null || !entry.terrainAsset)
-                continue;
-            terrainAssets.Add(entry.terrainAsset);
         }
 
-        if (terrainAssets.Count == 0)
-            return matches;
-
-        List<TriContourTerrainLoader> sceneLoaders = GatherSceneTerrainLoaders();
-        for (int i = 0; i < sceneLoaders.Count; i++)
+        public static void SelectLoaders(IList<MonoBehaviour> loaders)
         {
-            TriContourTerrainLoader loader = sceneLoaders[i];
-            if (terrainAssets.Contains(loader.terrainAsset))
-                matches.Add(loader);
+            if (loaders == null || loaders.Count == 0)
+                return;
+
+            List<Object> objects = new List<Object>(loaders.Count);
+            for (int i = 0; i < loaders.Count; i++)
+            {
+                MonoBehaviour loaderComponent = loaders[i];
+                if (!loaderComponent)
+                    continue;
+                objects.Add(loaderComponent.gameObject);
+            }
+
+            if (objects.Count == 0)
+                return;
+
+            Selection.objects = objects.ToArray();
+            EditorGUIUtility.PingObject(objects[0]);
         }
-
-        return matches;
-    }
-
-    public static void SelectLoaders(IList<TriContourTerrainLoader> loaders)
-    {
-        if (loaders == null || loaders.Count == 0)
-            return;
-
-        List<Object> objects = new List<Object>(loaders.Count);
-        for (int i = 0; i < loaders.Count; i++)
-        {
-            TriContourTerrainLoader loader = loaders[i];
-            if (!loader)
-                continue;
-            objects.Add(loader.gameObject);
-        }
-
-        if (objects.Count == 0)
-            return;
-
-        Selection.objects = objects.ToArray();
-        EditorGUIUtility.PingObject(objects[0]);
     }
 }
