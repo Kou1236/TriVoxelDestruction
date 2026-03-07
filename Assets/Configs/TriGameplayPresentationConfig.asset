@@ -50,6 +50,7 @@ MonoBehaviour:
   isolateSupportLayerForPlayerOnly: 1
   playerLayerName: Player
   supportLayerName: PlayerSupport
+  supportAlsoCollideWithSupport: 1
   supportAlsoCollideWithProjectile: 1
   projectileLayerName: Projectile
   supportCompactionCollapsedThreshold: 256
@@ -63,6 +64,8 @@ MonoBehaviour:
   recalculateMeshBoundsEachApply: 0
   meshColliderForceNullBeforeRebind: 0
   enableInkEdgeOutline: 1
+  inkEdgeOutlineShader: {fileID: 4800000, guid: 23e00fd678c14fd8a8f91c6cd69fa571,
+    type: 3}
   inkEdgeOutlineWidth: 0.06
   inkEdgeOutlineDepthOffset: -0.002
   inkEdgeOutlineColor: {r: 0.09, g: 0.09, b: 0.09, a: 0.95}
@@ -74,6 +77,14 @@ MonoBehaviour:
   deferredTipCleanupIterations: 1
   tipCleanupMinInterval: 0.06
   tipCleanupCoalesceFractureRemovedThreshold: 24
+  spawnDetachedCollapseChunk: 1
+  collapseChunkMinTriangles: 16
+  collapseChunkMinArea: 0.25
+  collapseChunkColliderThickness: 0.12
+  collapseChunkMassPerArea: 1.2
+  collapseChunkLifetime: 10
+  collapseChunkMaxActiveCount: 6
+  collapseChunkAllowSpinAroundPlaneNormal: 0
   enableFrameBudgetScheduler: 1
   frameBudgetMs: 2
   fractureResolveEstimatedMs: 0.9

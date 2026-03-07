@@ -1,3 +1,4 @@
+﻿using System;
 using System.Collections.Generic;
 
 public static class TriEdgeDamageService
@@ -7,7 +8,8 @@ public static class TriEdgeDamageService
         List<EdgeConnection> edges,
         int triangleIndex,
         float damage,
-        out bool edgeBrokenStateChanged)
+        out bool edgeBrokenStateChanged,
+        Action<int> onEdgeBroken)
     {
         edgeBrokenStateChanged = false;
         if (cells == null || edges == null)
@@ -36,6 +38,7 @@ public static class TriEdgeDamageService
                 edge.strength = 0f;
                 edge.broken = true;
                 edgeBrokenStateChanged = true;
+                onEdgeBroken?.Invoke(edgeId);
             }
 
             changed = true;
@@ -48,8 +51,18 @@ public static class TriEdgeDamageService
         TriangleCell[] cells,
         List<EdgeConnection> edges,
         int triangleIndex,
+        float damage,
+        out bool edgeBrokenStateChanged)
+    {
+        return ApplyDamageToTriangle(cells, edges, triangleIndex, damage, out edgeBrokenStateChanged, null);
+    }
+
+    public static bool ApplyDamageToTriangle(
+        TriangleCell[] cells,
+        List<EdgeConnection> edges,
+        int triangleIndex,
         float damage)
     {
-        return ApplyDamageToTriangle(cells, edges, triangleIndex, damage, out _);
+        return ApplyDamageToTriangle(cells, edges, triangleIndex, damage, out _, null);
     }
 }

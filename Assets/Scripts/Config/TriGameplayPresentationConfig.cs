@@ -50,6 +50,7 @@ public class TriGameplayPresentationConfig : ScriptableObject
     public bool isolateSupportLayerForPlayerOnly = true;
     public string playerLayerName = "Player";
     public string supportLayerName = "PlayerSupport";
+    public bool supportAlsoCollideWithSupport = true;
     public bool supportAlsoCollideWithProjectile = true;
     public string projectileLayerName = "Projectile";
     [Min(0)] public int supportCompactionCollapsedThreshold = 256;
@@ -67,6 +68,7 @@ public class TriGameplayPresentationConfig : ScriptableObject
 
     [Header("Ink Edge Outline")]
     public bool enableInkEdgeOutline = true;
+    public Shader inkEdgeOutlineShader;
     [Min(0.001f)] public float inkEdgeOutlineWidth = 0.06f;
     public float inkEdgeOutlineDepthOffset = -0.002f;
     public Color inkEdgeOutlineColor = new Color(0.09f, 0.09f, 0.09f, 0.95f);
@@ -80,6 +82,16 @@ public class TriGameplayPresentationConfig : ScriptableObject
     [Min(1)] public int deferredTipCleanupIterations = 1;
     [Min(0f)] public float tipCleanupMinInterval = 0.06f;
     [Min(1)] public int tipCleanupCoalesceFractureRemovedThreshold = 24;
+
+    [Header("Collapse Chunk Drop")]
+    public bool spawnDetachedCollapseChunk = true;
+    [Min(1)] public int collapseChunkMinTriangles = 96;
+    [Min(0f)] public float collapseChunkMinArea = 0.25f;
+    [Min(0.001f)] public float collapseChunkColliderThickness = 0.12f;
+    [Min(0.01f)] public float collapseChunkMassPerArea = 1.2f;
+    [Min(0f)] public float collapseChunkLifetime = 10f;
+    [Min(1)] public int collapseChunkMaxActiveCount = 6;
+    public bool collapseChunkAllowSpinAroundPlaneNormal = false;
 
     [Header("Frame Budget Scheduler")]
     public bool enableFrameBudgetScheduler = true;

@@ -27035,7 +27035,7 @@ PrefabInstance:
     - target: {fileID: 4699280232582207069, guid: f5d45ffd894e9174387e9b0f6a164b29,
         type: 3}
       propertyPath: triangleMaterialIds.Array.data[241]
-      value: 0
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: 4699280232582207069, guid: f5d45ffd894e9174387e9b0f6a164b29,
         type: 3}
@@ -27060,7 +27060,7 @@ PrefabInstance:
     - target: {fileID: 4699280232582207069, guid: f5d45ffd894e9174387e9b0f6a164b29,
         type: 3}
       propertyPath: triangleMaterialIds.Array.data[246]
-      value: 0
+      value: 2
       objectReference: {fileID: 0}
     - target: {fileID: 4699280232582207069, guid: f5d45ffd894e9174387e9b0f6a164b29,
         type: 3}
@@ -27325,7 +27325,7 @@ PrefabInstance:
     - target: {fileID: 4699280232582207069, guid: f5d45ffd894e9174387e9b0f6a164b29,
         type: 3}
       propertyPath: triangleMaterialIds.Array.data[299]
-      value: 2
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 4699280232582207069, guid: f5d45ffd894e9174387e9b0f6a164b29,
         type: 3}

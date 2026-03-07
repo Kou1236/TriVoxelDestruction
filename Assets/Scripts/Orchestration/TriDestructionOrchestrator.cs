@@ -71,6 +71,7 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
     [HideInInspector] public bool isolateSupportLayerForPlayerOnly = true;
     [HideInInspector] public string playerLayerName = "Player";
     [HideInInspector] public string supportLayerName = "PlayerSupport";
+    [HideInInspector] public bool supportAlsoCollideWithSupport = true;
     [HideInInspector] public bool supportAlsoCollideWithProjectile = true;
     [HideInInspector] public string projectileLayerName = "Projectile";
     [HideInInspector, Min(0)] public int supportCompactionCollapsedThreshold = 256;
@@ -100,6 +101,18 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
     [HideInInspector, Min(1)] public int deferredTipCleanupIterations = DefaultDeferredTipCleanupIterations;
     [HideInInspector, Min(0f)] public float tipCleanupMinInterval = 0.06f;
     [HideInInspector, Min(1)] public int tipCleanupCoalesceFractureRemovedThreshold = 24;
+
+    [Header("Collapse Chunk Drop")]
+    [HideInInspector] public bool spawnDetachedCollapseChunk = true;
+    [HideInInspector] public bool disableConnectivityCollapseResolve = false;
+    [HideInInspector] public bool disableAnchorRules = false;
+    [HideInInspector, Min(1)] public int collapseChunkMinTriangles = 96;
+    [HideInInspector, Min(0f)] public float collapseChunkMinArea = 0.25f;
+    [HideInInspector, Min(0.001f)] public float collapseChunkColliderThickness = 0.12f;
+    [HideInInspector, Min(0.01f)] public float collapseChunkMassPerArea = 1.2f;
+    [HideInInspector, Min(0f)] public float collapseChunkLifetime = 10f;
+    [HideInInspector, Min(1)] public int collapseChunkMaxActiveCount = 6;
+    [HideInInspector] public bool collapseChunkAllowSpinAroundPlaneNormal = false;
 
     [Header("Frame Budget Scheduler")]
     [HideInInspector] public bool enableFrameBudgetScheduler = true;
@@ -139,6 +152,8 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
     private bool[] removedTriangleFlags;
     private readonly List<int> damageTouchedTrianglesBuffer = new List<int>(128);
     private bool[] damageTouchedTriangleFlags;
+    private readonly List<int> damageBrokenEdgesBuffer = new List<int>(128);
+    private bool[] damageBrokenEdgeFlags;
     private readonly List<int> tipCleanupSeedSampleBuffer = new List<int>(160);
     private readonly List<int> deferredTipCleanupSeedBuffer = new List<int>(96);
     private bool damageBatchEdgeBroken;
@@ -154,6 +169,7 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
     private bool deferredRuntimeApplyPending;
     private bool deferredRuntimeApplyGeometryChanged;
     private bool deferredRuntimeApplyForceMeshAppliedEvent;
+    private bool forceImmediateSupportRemovalForNextRemovedBatch;
     private int currentDigTriangleId = -1;
     private float nextDigReferenceSearchAt;
     private float nextDigTickAt;
@@ -191,9 +207,19 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         context = GetComponent<TriVoxelMeshContext>();
         context.tuning = tuning;
         context.InitializeFromMesh();
+        if (disableAnchorRules && context.cells != null)
+        {
+            for (int i = 0; i < context.cells.Length; i++)
+            {
+                TriangleCell c = context.cells[i];
+                if (c != null)
+                    c.anchored = false;
+            }
+        }
         terrainHeightForThresholds = TriScaleNormalizationUtil.ComputeYRange(context.vertices);
         removedTriangleFlags = context.cells != null ? new bool[context.cells.Length] : null;
         damageTouchedTriangleFlags = context.cells != null ? new bool[context.cells.Length] : null;
+        damageBrokenEdgeFlags = context.edges != null ? new bool[context.edges.Count] : null;
 
         fractureSystem = GetComponent<TriFractureSystem>();
         fractureSystem.ApplyExternalTuning(tuning);
@@ -289,6 +315,7 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             playerLayerName = gameplayPresentationConfig.playerLayerName;
         if (!string.IsNullOrEmpty(gameplayPresentationConfig.supportLayerName))
             supportLayerName = gameplayPresentationConfig.supportLayerName;
+        supportAlsoCollideWithSupport = gameplayPresentationConfig.supportAlsoCollideWithSupport;
         supportAlsoCollideWithProjectile = gameplayPresentationConfig.supportAlsoCollideWithProjectile;
         if (!string.IsNullOrEmpty(gameplayPresentationConfig.projectileLayerName))
             projectileLayerName = gameplayPresentationConfig.projectileLayerName;
@@ -316,6 +343,14 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         deferredTipCleanupIterations = Mathf.Max(1, gameplayPresentationConfig.deferredTipCleanupIterations);
         tipCleanupMinInterval = Mathf.Max(0f, gameplayPresentationConfig.tipCleanupMinInterval);
         tipCleanupCoalesceFractureRemovedThreshold = Mathf.Max(1, gameplayPresentationConfig.tipCleanupCoalesceFractureRemovedThreshold);
+        spawnDetachedCollapseChunk = gameplayPresentationConfig.spawnDetachedCollapseChunk;
+        collapseChunkMinTriangles = Mathf.Max(1, gameplayPresentationConfig.collapseChunkMinTriangles);
+        collapseChunkMinArea = Mathf.Max(0f, gameplayPresentationConfig.collapseChunkMinArea);
+        collapseChunkColliderThickness = Mathf.Max(0.001f, gameplayPresentationConfig.collapseChunkColliderThickness);
+        collapseChunkMassPerArea = Mathf.Max(0.01f, gameplayPresentationConfig.collapseChunkMassPerArea);
+        collapseChunkLifetime = Mathf.Max(0f, gameplayPresentationConfig.collapseChunkLifetime);
+        collapseChunkMaxActiveCount = Mathf.Max(1, gameplayPresentationConfig.collapseChunkMaxActiveCount);
+        collapseChunkAllowSpinAroundPlaneNormal = gameplayPresentationConfig.collapseChunkAllowSpinAroundPlaneNormal;
         enableFrameBudgetScheduler = gameplayPresentationConfig.enableFrameBudgetScheduler;
         frameBudgetMs = Mathf.Max(0.1f, gameplayPresentationConfig.frameBudgetMs);
         fractureResolveEstimatedMs = Mathf.Max(0f, gameplayPresentationConfig.fractureResolveEstimatedMs);
@@ -362,6 +397,7 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         ProcessPendingStressHits();
         ProcessDeferredTipCleanup();
         ProcessDeferredRuntimeApply();
+        UpdateCollapseChunkRuntime();
 
         if (allowDigPreviewToggle && Input.GetKeyDown(digPreviewToggleKey))
             digPreviewEnabled = !digPreviewEnabled;
@@ -388,7 +424,15 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
     {
         if (context == null)
             return false;
-        bool changed = TriEdgeDamageService.ApplyDamageToTriangle(context.cells, context.edges, triangleIndex, damage, out bool edgeBrokenStateChanged);
+        if (damageTouchedTrianglesBuffer.Count == 0 && damageBrokenEdgesBuffer.Count == 0)
+            fractureSystem?.PrepareConnectivityCacheForDamageBatch();
+        bool changed = TriEdgeDamageService.ApplyDamageToTriangle(
+            context.cells,
+            context.edges,
+            triangleIndex,
+            damage,
+            out bool edgeBrokenStateChanged,
+            edgeId => { TryRecordDamageBrokenEdge(edgeId); });
         if (changed)
             TryRecordDamageTouchedTriangle(triangleIndex);
         if (edgeBrokenStateChanged)
@@ -400,13 +444,16 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
     {
         if (geometryChanged && !forceImmediate && !CanRunMeshApplyWithinFrameBudget())
         {
+            RecordFinalizeMeshApplyDeferred();
             deferredRuntimeApplyPending = true;
             deferredRuntimeApplyGeometryChanged = deferredRuntimeApplyGeometryChanged || geometryChanged;
             deferredRuntimeApplyForceMeshAppliedEvent = deferredRuntimeApplyForceMeshAppliedEvent || forceRuntimeMeshAppliedEvent;
             return;
         }
 
+        float publishRemovedStartAt = Time.realtimeSinceStartup;
         PublishRemovedTriangles();
+        RecordFinalizePublishRemovedElapsed((Time.realtimeSinceStartup - publishRemovedStartAt) * 1000f);
         if (geometryChanged)
         {
             float meshApplyStartAt = Time.realtimeSinceStartup;
@@ -436,11 +483,26 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             }
 
             context.indices = runtimeTriangles;
-            ReportFrameBudgetActual((Time.realtimeSinceStartup - meshApplyStartAt) * 1000f);
+            float meshApplyElapsedMs = (Time.realtimeSinceStartup - meshApplyStartAt) * 1000f;
+            RecordFinalizeMeshApplyElapsed(meshApplyElapsedMs);
+            ReportFrameBudgetActual(meshApplyElapsedMs);
         }
 
         if (geometryChanged || forceRuntimeMeshAppliedEvent)
+        {
+            float runtimeMeshAppliedStartAt = Time.realtimeSinceStartup;
             RuntimeMeshApplied?.Invoke();
+            RecordFinalizeRuntimeMeshAppliedEventElapsed((Time.realtimeSinceStartup - runtimeMeshAppliedStartAt) * 1000f);
+        }
+    }
+
+    public bool ConsumeForceImmediateSupportRemovalForNextRemovedBatch()
+    {
+        if (!forceImmediateSupportRemovalForNextRemovedBatch)
+            return false;
+
+        forceImmediateSupportRemovalForNextRemovedBatch = false;
+        return true;
     }
 
     void FlushPendingMeshColliderRebind(bool forceNow = false)
@@ -462,7 +524,9 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         var col = GetComponent<MeshCollider>();
         float rebindStartAt = Time.realtimeSinceStartup;
         TriMeshColliderUtil.RebindSharedMesh(col, mesh, meshColliderForceNullBeforeRebind);
-        ReportFrameBudgetActual((Time.realtimeSinceStartup - rebindStartAt) * 1000f);
+        float rebindElapsedMs = (Time.realtimeSinceStartup - rebindStartAt) * 1000f;
+        RecordFinalizeMeshColliderRebindElapsed(rebindElapsedMs);
+        ReportFrameBudgetActual(rebindElapsedMs);
         meshColliderRebindPending = false;
         meshColliderRebindPendingSince = -1f;
         nextMeshColliderRebindAt = Time.time + Mathf.Max(0f, meshColliderRebindInterval);
@@ -528,6 +592,7 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             elapsedMs,
             0.2f);
         supportRebuildEstimatedMs = Mathf.Clamp(nextEstimate, 0.05f, 20f);
+        RecordSupportRebuildTelemetry(elapsedMs);
     }
 
     int ResolveSupportDirtyProcessBudgetPerRebuild()
@@ -638,7 +703,18 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             }
         }
 
+        if (damageBrokenEdgeFlags != null)
+        {
+            for (int i = 0; i < damageBrokenEdgesBuffer.Count; i++)
+            {
+                int edgeId = damageBrokenEdgesBuffer[i];
+                if (edgeId >= 0 && edgeId < damageBrokenEdgeFlags.Length)
+                    damageBrokenEdgeFlags[edgeId] = false;
+            }
+        }
+
         damageTouchedTrianglesBuffer.Clear();
+        damageBrokenEdgesBuffer.Clear();
         damageBatchEdgeBroken = false;
     }
 
@@ -658,6 +734,25 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
 
         damageTouchedTriangleFlags[triangleId] = true;
         damageTouchedTrianglesBuffer.Add(triangleId);
+        return true;
+    }
+
+    bool TryRecordDamageBrokenEdge(int edgeId)
+    {
+        if (edgeId < 0)
+            return false;
+
+        if (damageBrokenEdgeFlags == null || (context != null && context.edges != null && damageBrokenEdgeFlags.Length != context.edges.Count))
+            damageBrokenEdgeFlags = context != null && context.edges != null ? new bool[context.edges.Count] : null;
+
+        if (damageBrokenEdgeFlags == null || edgeId >= damageBrokenEdgeFlags.Length)
+            return false;
+
+        if (damageBrokenEdgeFlags[edgeId])
+            return false;
+
+        damageBrokenEdgeFlags[edgeId] = true;
+        damageBrokenEdgesBuffer.Add(edgeId);
         return true;
     }
 
@@ -754,7 +849,10 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         deferredTipCleanupEarliestAt = 0f;
         deferredTipCleanupSeedBuffer.Clear();
         if (removed > 0)
+        {
+            fractureSystem?.RepairConnectivityCacheForRemovedTriangles(removedTrianglesBuffer, 0);
             ApplyRuntimeTriangles(true);
+        }
     }
 
     void FinalizeFractureStep(bool beginRemovedBatch = true)
@@ -791,11 +889,35 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         }
 
         ClearDeferredFractureFinalizePending();
+        BeginFinalizeTelemetry();
         nextFractureFinalizeAt = Time.time + Mathf.Max(0f, fractureFinalizeMinInterval);
-        float fractureStartAt = Time.realtimeSinceStartup;
-        fractureSystem.ResolveFracture(runtimeTriangles, damageTouchedTrianglesBuffer);
-        ReportFrameBudgetActual((Time.realtimeSinceStartup - fractureStartAt) * 1000f);
-        int fractureRemovedCount = RecordFractureRemovedTriangles();
+        int fractureRemovedCount = 0;
+        if (!disableConnectivityCollapseResolve)
+        {
+            float fractureStartAt = Time.realtimeSinceStartup;
+            fractureSystem.ResolveFracture(runtimeTriangles, damageTouchedTrianglesBuffer, damageBrokenEdgesBuffer);
+            float fractureElapsedMs = (Time.realtimeSinceStartup - fractureStartAt) * 1000f;
+            ReportFrameBudgetActual(fractureElapsedMs);
+            fractureRemovedCount = RecordFractureRemovedTriangles();
+            RecordFinalizeFractureStage(fractureElapsedMs, fractureRemovedCount);
+        }
+        bool collapseChunkSpawned = false;
+        int tipRemovedStartIndex = removedTrianglesBuffer.Count;
+        if (fractureRemovedCount > 0)
+        {
+            float collapseChunkStartAt = Time.realtimeSinceStartup;
+            try
+            {
+                collapseChunkSpawned = TrySpawnCollapseChunk(fractureSystem.LastRemovedTriangles, fractureRemovedCount);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[TriDestructionOrchestrator] Collapse chunk spawn skipped due to exception: {ex.Message}", this);
+            }
+            RecordFinalizeCollapseChunkStage((Time.realtimeSinceStartup - collapseChunkStartAt) * 1000f, collapseChunkSpawned);
+        }
+        if (collapseChunkSpawned)
+            forceImmediateSupportRemovalForNextRemovedBatch = true;
         int tipIterations = runtimeTipCleanupIterations;
         if (fractureRemovedCount >= LargeFractureTipCleanupThreshold)
             tipIterations = Mathf.Min(tipIterations, 1);
@@ -807,6 +929,7 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             fractureRemovedCount > 0 &&
             fractureRemovedCount <= Mathf.Max(1, tipCleanupCoalesceFractureRemovedThreshold) &&
             (Time.time - lastTipCleanupAt) < tipCleanupMinInterval;
+        tipRemovedStartIndex = removedTrianglesBuffer.Count;
         if (fractureRemovedCount > 0)
         {
             if (deferTipCleanupForBudget || canCoalesceTipCleanup)
@@ -821,7 +944,9 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             {
                 float tipStartAt = Time.realtimeSinceStartup;
                 tipRemovedCount = RemoveProtrudingTipsLocalized(tipIterations, fractureSystem.LastRemovedTriangles);
-                ReportFrameBudgetActual((Time.realtimeSinceStartup - tipStartAt) * 1000f);
+                float tipElapsedMs = (Time.realtimeSinceStartup - tipStartAt) * 1000f;
+                ReportFrameBudgetActual(tipElapsedMs);
+                RecordFinalizeTipCleanupStage(tipElapsedMs, tipRemovedCount);
                 tipCleanupExecuted = true;
             }
             else
@@ -844,13 +969,17 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
                     {
                         float tipStartAt = Time.realtimeSinceStartup;
                         tipRemovedCount = RemoveProtrudingTipsLocalized(tipIterations, tipCleanupSeedSampleBuffer);
-                        ReportFrameBudgetActual((Time.realtimeSinceStartup - tipStartAt) * 1000f);
+                        float tipElapsedMs = (Time.realtimeSinceStartup - tipStartAt) * 1000f;
+                        ReportFrameBudgetActual(tipElapsedMs);
+                        RecordFinalizeTipCleanupStage(tipElapsedMs, tipRemovedCount);
                     }
                     else
                     {
                         float tipStartAt = Time.realtimeSinceStartup;
                         tipRemovedCount = RemoveProtrudingTips(tipIterations);
-                        ReportFrameBudgetActual((Time.realtimeSinceStartup - tipStartAt) * 1000f);
+                        float tipElapsedMs = (Time.realtimeSinceStartup - tipStartAt) * 1000f;
+                        ReportFrameBudgetActual(tipElapsedMs);
+                        RecordFinalizeTipCleanupStage(tipElapsedMs, tipRemovedCount);
                     }
                     tipCleanupExecuted = true;
                 }
@@ -872,7 +1001,9 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             {
                 float tipStartAt = Time.realtimeSinceStartup;
                 tipRemovedCount = RemoveProtrudingTipsLocalized(tipIterations, damageTouchedTrianglesBuffer);
-                ReportFrameBudgetActual((Time.realtimeSinceStartup - tipStartAt) * 1000f);
+                float tipElapsedMs = (Time.realtimeSinceStartup - tipStartAt) * 1000f;
+                ReportFrameBudgetActual(tipElapsedMs);
+                RecordFinalizeTipCleanupStage(tipElapsedMs, tipRemovedCount);
                 tipCleanupExecuted = true;
             }
         }
@@ -880,16 +1011,35 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         {
             float tipStartAt = Time.realtimeSinceStartup;
             tipRemovedCount = RemoveProtrudingTips(tipIterations);
-            ReportFrameBudgetActual((Time.realtimeSinceStartup - tipStartAt) * 1000f);
+            float tipElapsedMs = (Time.realtimeSinceStartup - tipStartAt) * 1000f;
+            ReportFrameBudgetActual(tipElapsedMs);
+            RecordFinalizeTipCleanupStage(tipElapsedMs, tipRemovedCount);
             tipCleanupExecuted = true;
         }
 
         if (tipCleanupExecuted)
             lastTipCleanupAt = Time.time;
+        if (tipRemovedCount > 0)
+            fractureSystem?.RepairConnectivityCacheForRemovedTriangles(removedTrianglesBuffer, tipRemovedStartIndex);
 
-        bool geometryChanged = fractureRemovedCount > 0 || tipRemovedCount > 0;
-        ApplyRuntimeTriangles(geometryChanged);
+        int splitRemovedCount = 0;
+        bool splitChunkSpawned = false;
+        if (disableConnectivityCollapseResolve)
+        {
+            float splitStartAt = Time.realtimeSinceStartup;
+            splitRemovedCount = SplitDetachedChunkIntoIndependentBodies(out splitChunkSpawned);
+            RecordFinalizeSplitStage((Time.realtimeSinceStartup - splitStartAt) * 1000f, splitRemovedCount, splitChunkSpawned);
+        }
+        if (splitChunkSpawned)
+            forceImmediateSupportRemovalForNextRemovedBatch = true;
+        if (splitRemovedCount > 0)
+            fractureSystem?.InvalidateConnectivityCache();
+
+        bool geometryChanged = fractureRemovedCount > 0 || tipRemovedCount > 0 || splitRemovedCount > 0;
+        RecordFinalizeGeometryResult(geometryChanged);
+        ApplyRuntimeTriangles(geometryChanged, false, collapseChunkSpawned || splitChunkSpawned);
         BeginDamageTouchedBatch();
+        CompleteFinalizeTelemetry();
     }
 
     int RemoveProtrudingTipsLocalized(int iterations, IReadOnlyList<int> seeds)
@@ -1047,6 +1197,7 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
             isolateSupportLayerForPlayerOnly = isolateSupportLayerForPlayerOnly,
             playerLayerName = playerLayerName,
             supportLayerName = supportLayerName,
+            supportAlsoCollideWithSupport = supportAlsoCollideWithSupport,
             supportAlsoCollideWithProjectile = supportAlsoCollideWithProjectile,
             projectileLayerName = projectileLayerName,
             supportCompactionCollapsedThreshold = supportCompactionCollapsedThreshold,
@@ -1056,4 +1207,11 @@ public partial class TriDestructionOrchestrator : MonoBehaviour
         };
     }
 }
+
+
+
+
+
+
+
 

@@ -191,6 +191,7 @@ public partial class TriDestructionOrchestrator
         if (digPreviewMaterial)
             Destroy(digPreviewMaterial);
         explosionPreviewOverlay.Dispose();
+        DisposeCollapseChunkRuntime();
     }
 
     public void SetExplosionPreview(Vector3 worldPos, float radius, float totalDamage)

@@ -157,6 +157,7 @@ MonoBehaviour:
   isolateSupportLayerForPlayerOnly: 1
   playerLayerName: Player
   supportLayerName: PlayerSupport
+  supportAlsoCollideWithSupport: 1
   supportAlsoCollideWithProjectile: 1
   projectileLayerName: Projectile
   supportCompactionCollapsedThreshold: 256
@@ -181,6 +182,16 @@ MonoBehaviour:
   deferredTipCleanupIterations: 1
   tipCleanupMinInterval: 0.06
   tipCleanupCoalesceFractureRemovedThreshold: 24
+  spawnDetachedCollapseChunk: 1
+  disableConnectivityCollapseResolve: 0
+  disableAnchorRules: 0
+  collapseChunkMinTriangles: 96
+  collapseChunkMinArea: 0.25
+  collapseChunkColliderThickness: 0.12
+  collapseChunkMassPerArea: 1.2
+  collapseChunkLifetime: 10
+  collapseChunkMaxActiveCount: 6
+  collapseChunkAllowSpinAroundPlaneNormal: 0
   enableFrameBudgetScheduler: 1
   frameBudgetMs: 2
   fractureResolveEstimatedMs: 0.9

@@ -7,6 +7,7 @@ public struct TriSupportCollider2DSettings
     public bool isolateSupportLayerForPlayerOnly;
     public string playerLayerName;
     public string supportLayerName;
+    public bool supportAlsoCollideWithSupport;
     public bool supportAlsoCollideWithProjectile;
     public string projectileLayerName;
     public int supportCompactionCollapsedThreshold;

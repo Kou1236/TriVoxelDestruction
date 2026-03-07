@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(TriDestructionOrchestrator), typeof(TriVoxelMeshContext))]
@@ -6,6 +6,8 @@ public class TriSupportColliderSubscriber : MonoBehaviour
 {
     const int HeavyRemovalCompactionSuppressThreshold = 96;
     const float HeavyRemovalCompactionSuppressWindow = 0.22f;
+    const int MassiveCollapseDeferredFullRebuildThreshold = 320;
+    const float MassiveCollapseDeferredFullRebuildDelay = 0.35f;
 
     private TriDestructionOrchestrator orchestrator;
     private TriVoxelMeshContext context;
@@ -18,6 +20,7 @@ public class TriSupportColliderSubscriber : MonoBehaviour
     private int pendingRemovedTriangleCount;
     private int recentRemovedTrianglesInWindow;
     private float suppressCompactionUntil;
+    private bool deferredFullRebuildPending;
 
     void Awake()
     {
@@ -59,65 +62,123 @@ public class TriSupportColliderSubscriber : MonoBehaviour
         pendingRemovedTriangleCount = 0;
         recentRemovedTrianglesInWindow = 0;
         suppressCompactionUntil = 0f;
+        deferredFullRebuildPending = false;
         SyncServiceSettingsFromDetector();
     }
 
     void OnTrianglesRemoved(IReadOnlyList<int> removedTriangles)
     {
-        if (removedTriangles == null || removedTriangles.Count == 0)
-            return;
-
-        SyncServiceSettingsFromDetector();
-
-        int immediateCollapseThreshold = ResolveSupportImmediateCollapseBatchThreshold();
-        bool useImmediateCollapse = hasBuiltOnce &&
-                                    immediateCollapseThreshold > 0 &&
-                                    removedTriangles.Count <= immediateCollapseThreshold;
-        if (useImmediateCollapse)
+        float telemetryStartAt = Time.realtimeSinceStartup;
+        string telemetrySource = "support-dirty-mark";
+        try
         {
-            supportService.RemoveTrianglesImmediate(removedTriangles, true);
-            hasPendingSupportDirty = supportService.HasPendingDirtyTriangles;
-            if (!hasPendingSupportDirty)
-            {
-                deferredRuntimeRebuildPending = false;
-                deferredRuntimeRebuildPendingSince = -1f;
-                nextSupportRebuildAt = 0f;
-            }
-            return;
-        }
+            if (removedTriangles == null || removedTriangles.Count == 0)
+                return;
 
-        hasPendingSupportDirty = true;
-        pendingRemovedTriangleCount += removedTriangles.Count;
-        recentRemovedTrianglesInWindow += removedTriangles.Count;
-        if (recentRemovedTrianglesInWindow >= HeavyRemovalCompactionSuppressThreshold)
-            suppressCompactionUntil = Time.time + HeavyRemovalCompactionSuppressWindow;
-        for (int i = 0; i < removedTriangles.Count; i++)
-            supportService.MarkTriangleDirty(removedTriangles[i]);
+            SyncServiceSettingsFromDetector();
+
+            bool forceImmediateCollapse =
+                orchestrator != null &&
+                orchestrator.ConsumeForceImmediateSupportRemovalForNextRemovedBatch();
+            int immediateCollapseThreshold = ResolveSupportImmediateCollapseBatchThreshold();
+            bool useImmediateCollapse =
+                hasBuiltOnce &&
+                (forceImmediateCollapse ||
+                 (immediateCollapseThreshold > 0 && removedTriangles.Count <= immediateCollapseThreshold));
+            bool preferCollapseHandoff =
+                forceImmediateCollapse &&
+                removedTriangles.Count > Mathf.Max(HeavyRemovalCompactionSuppressThreshold, immediateCollapseThreshold);
+            if (useImmediateCollapse)
+            {
+                if (preferCollapseHandoff)
+                {
+                    telemetrySource = "support-collapse-handoff";
+                    hasPendingSupportDirty = true;
+                    pendingRemovedTriangleCount += removedTriangles.Count;
+                    if (pendingRemovedTriangleCount >= MassiveCollapseDeferredFullRebuildThreshold)
+                        deferredFullRebuildPending = true;
+                    recentRemovedTrianglesInWindow += removedTriangles.Count;
+                    if (recentRemovedTrianglesInWindow >= HeavyRemovalCompactionSuppressThreshold)
+                        suppressCompactionUntil = Time.time + HeavyRemovalCompactionSuppressWindow;
+                    for (int i = 0; i < removedTriangles.Count; i++)
+                        supportService.MarkTriangleDirty(removedTriangles[i]);
+                }
+                else
+                {
+                    telemetrySource = "support-immediate";
+                    bool forceSyncNow =
+                        !forceImmediateCollapse ||
+                        removedTriangles.Count <= Mathf.Max(HeavyRemovalCompactionSuppressThreshold, immediateCollapseThreshold);
+                    supportService.RemoveTrianglesImmediate(removedTriangles, forceSyncNow);
+                }
+                hasPendingSupportDirty = supportService.HasPendingDirtyTriangles;
+                if (!hasPendingSupportDirty)
+                {
+                    deferredRuntimeRebuildPending = false;
+                    deferredRuntimeRebuildPendingSince = -1f;
+                    nextSupportRebuildAt = 0f;
+                    deferredFullRebuildPending = false;
+                }
+                return;
+            }
+
+            hasPendingSupportDirty = true;
+            pendingRemovedTriangleCount += removedTriangles.Count;
+            if (pendingRemovedTriangleCount >= MassiveCollapseDeferredFullRebuildThreshold)
+                deferredFullRebuildPending = true;
+            recentRemovedTrianglesInWindow += removedTriangles.Count;
+            if (recentRemovedTrianglesInWindow >= HeavyRemovalCompactionSuppressThreshold)
+                suppressCompactionUntil = Time.time + HeavyRemovalCompactionSuppressWindow;
+            for (int i = 0; i < removedTriangles.Count; i++)
+                supportService.MarkTriangleDirty(removedTriangles[i]);
+        }
+        finally
+        {
+            if (orchestrator)
+            {
+                float elapsedMs = (Time.realtimeSinceStartup - telemetryStartAt) * 1000f;
+                orchestrator.ReportTrianglesRemovedSubscriberElapsed(telemetrySource, elapsedMs);
+            }
+        }
     }
 
     void OnRuntimeMeshApplied()
     {
-        if (!context)
-            context = GetComponent<TriVoxelMeshContext>();
-        if (!context || context.cells == null || context.vertices == null)
-            return;
-
-        SyncServiceSettingsFromDetector();
-        bool shouldRebuild = !hasBuiltOnce || (orchestrator.updatePlayerSupportAfterFracture && hasPendingSupportDirty);
-        if (!shouldRebuild)
-            return;
-
-        if (!hasBuiltOnce)
+        float telemetryStartAt = Time.realtimeSinceStartup;
+        try
         {
-            RebuildSupportColliderNow();
-            return;
-        }
+            if (!context)
+                context = GetComponent<TriVoxelMeshContext>();
+            if (!context || context.cells == null || context.vertices == null)
+                return;
 
-        deferredRuntimeRebuildPending = true;
-        if (deferredRuntimeRebuildPendingSince < 0f)
-            deferredRuntimeRebuildPendingSince = Time.time;
-        if (nextSupportRebuildAt <= 0f)
-            nextSupportRebuildAt = Time.time + ResolveSupportRebuildMinInterval();
+            SyncServiceSettingsFromDetector();
+            bool shouldRebuild = !hasBuiltOnce || (orchestrator.updatePlayerSupportAfterFracture && hasPendingSupportDirty);
+            if (!shouldRebuild)
+                return;
+
+            if (!hasBuiltOnce)
+            {
+                RebuildSupportColliderNow();
+                return;
+            }
+
+            deferredRuntimeRebuildPending = true;
+            if (deferredRuntimeRebuildPendingSince < 0f)
+                deferredRuntimeRebuildPendingSince = Time.time;
+            float nextDelay = deferredFullRebuildPending
+                ? Mathf.Max(MassiveCollapseDeferredFullRebuildDelay, ResolveSupportRebuildMaxDelay())
+                : ResolveSupportRebuildMinInterval();
+            nextSupportRebuildAt = Time.time + Mathf.Max(0f, nextDelay);
+        }
+        finally
+        {
+            if (orchestrator)
+            {
+                float elapsedMs = (Time.realtimeSinceStartup - telemetryStartAt) * 1000f;
+                orchestrator.ReportRuntimeMeshAppliedSubscriberElapsed("support-runtime-apply", elapsedMs);
+            }
+        }
     }
 
     void Update()
@@ -159,6 +220,14 @@ public class TriSupportColliderSubscriber : MonoBehaviour
         TriSupportCollider2DSettings settings = orchestrator.BuildSupportColliderSettings();
         if (ShouldSuppressCompactionRebuild())
             settings.supportCompactionEnableFullRebuild = false;
+        if (!deferredFullRebuildPending && ShouldThrottleDeferredRebuildBudget())
+        {
+            int throttledBudget = Mathf.Clamp(
+                orchestrator.supportDirtyProcessMinBudgetPerRebuild,
+                1,
+                settings.supportDirtyProcessBudgetPerRebuild);
+            settings.supportDirtyProcessBudgetPerRebuild = throttledBudget;
+        }
         supportService.ApplySettings(settings);
     }
 
@@ -168,7 +237,15 @@ public class TriSupportColliderSubscriber : MonoBehaviour
             return;
 
         SyncServiceSettingsFromDetector();
-        supportService.Rebuild(transform, context.cells, context.vertices);
+        if (deferredFullRebuildPending)
+        {
+            supportService.ForceFullRebuildImmediate(transform, context.cells, context.vertices, false);
+            deferredFullRebuildPending = false;
+        }
+        else
+        {
+            supportService.Rebuild(transform, context.cells, context.vertices);
+        }
         hasBuiltOnce = true;
         hasPendingSupportDirty = supportService.HasPendingDirtyTriangles;
         deferredRuntimeRebuildPending = hasPendingSupportDirty;
@@ -182,8 +259,9 @@ public class TriSupportColliderSubscriber : MonoBehaviour
         {
             deferredRuntimeRebuildPendingSince = -1f;
             nextSupportRebuildAt = 0f;
+            pendingRemovedTriangleCount = 0;
+            deferredFullRebuildPending = false;
         }
-        pendingRemovedTriangleCount = 0;
     }
 
     float ResolveSupportRebuildMinInterval()
@@ -218,4 +296,14 @@ public class TriSupportColliderSubscriber : MonoBehaviour
         return Time.time < suppressCompactionUntil &&
                recentRemovedTrianglesInWindow >= HeavyRemovalCompactionSuppressThreshold;
     }
+
+    bool ShouldThrottleDeferredRebuildBudget()
+    {
+        if (!deferredRuntimeRebuildPending || pendingRemovedTriangleCount <= 0)
+            return false;
+
+        int threshold = Mathf.Max(HeavyRemovalCompactionSuppressThreshold, ResolveSupportImmediateCollapseBatchThreshold());
+        return pendingRemovedTriangleCount >= threshold;
+    }
 }
+

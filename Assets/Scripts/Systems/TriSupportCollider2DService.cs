@@ -14,6 +14,7 @@ public sealed class TriSupportCollider2DService
         isolateSupportLayerForPlayerOnly = true,
         playerLayerName = "Player",
         supportLayerName = "PlayerSupport",
+        supportAlsoCollideWithSupport = true,
         supportAlsoCollideWithProjectile = true,
         projectileLayerName = "Projectile",
         supportCompactionCollapsedThreshold = 256,
@@ -35,11 +36,13 @@ public sealed class TriSupportCollider2DService
     private bool[] supportDirtyFlags;
     private readonly List<int> supportDirtyTriangles = new List<int>(256);
     private readonly List<Vector2> supportSwapPathBuffer = new List<Vector2>(8);
+    private readonly Vector2[] supportCollapsedPathBuffer = new Vector2[3];
     private int supportCollapsedPathCount;
     private bool suppressCompactionFullRebuild;
     private bool supportCollisionMatrixConfigured;
     private bool cleanedLegacySupportObjects;
     private bool supportSyncPending;
+    private bool supportRuntimeMutationSuspended;
     private float nextSupportSyncAt;
     private float nextCompactionFullRebuildAt;
     public bool HasPendingDirtyTriangles => supportDirtyTriangles != null && supportDirtyTriangles.Count > 0;
@@ -53,6 +56,7 @@ public sealed class TriSupportCollider2DService
         settings.isolateSupportLayerForPlayerOnly = value.isolateSupportLayerForPlayerOnly;
         settings.playerLayerName = string.IsNullOrEmpty(value.playerLayerName) ? "Player" : value.playerLayerName;
         settings.supportLayerName = string.IsNullOrEmpty(value.supportLayerName) ? "PlayerSupport" : value.supportLayerName;
+        settings.supportAlsoCollideWithSupport = value.supportAlsoCollideWithSupport;
         settings.supportAlsoCollideWithProjectile = value.supportAlsoCollideWithProjectile;
         settings.projectileLayerName = string.IsNullOrEmpty(value.projectileLayerName) ? "Projectile" : value.projectileLayerName;
         settings.supportCompactionCollapsedThreshold = Mathf.Max(0, value.supportCompactionCollapsedThreshold);
@@ -84,6 +88,22 @@ public sealed class TriSupportCollider2DService
 
         EnsureSupportGeometryCache(cells, verts);
         IncrementalUpdateSupportCollider(cells);
+
+        if (!supportCollisionMatrixConfigured)
+            ConfigureSupportLayerCollisions();
+    }
+
+    public void ForceFullRebuildImmediate(Transform owner, TriangleCell[] cells, Vector3[] verts, bool forceSyncNow = true)
+    {
+        if (!settings.generatePlayerSupportCollider || owner == null || cells == null || verts == null)
+            return;
+
+        EnsurePlayerSupportRoot(owner);
+        if (!playerSupportRoot || !playerSupportCollider2D)
+            return;
+
+        EnsureSupportGeometryCache(cells, verts);
+        FullRebuildSupportCollider(cells, forceSyncNow);
 
         if (!supportCollisionMatrixConfigured)
             ConfigureSupportLayerCollisions();
@@ -155,12 +175,30 @@ public sealed class TriSupportCollider2DService
         if (!playerSupportCollider2D || triangleIds == null || triangleIds.Count == 0)
             return 0;
 
-        int removedCount = 0;
-        for (int i = 0; i < triangleIds.Count; i++)
+        bool suspendCompositeRebuild = !forceSyncNow && triangleIds.Count > 1;
+        if (suspendCompositeRebuild)
         {
-            int triId = triangleIds[i];
-            if (RemoveSupportPathImmediate(triId))
-                removedCount++;
+            supportRuntimeMutationSuspended = true;
+            SetSupportCompositeRuntimeEnabled(false);
+        }
+
+        int removedCount = 0;
+        try
+        {
+            for (int i = 0; i < triangleIds.Count; i++)
+            {
+                int triId = triangleIds[i];
+                if (RemoveSupportPathImmediate(triId))
+                    removedCount++;
+            }
+        }
+        finally
+        {
+            if (suspendCompositeRebuild)
+            {
+                supportRuntimeMutationSuspended = false;
+                RestoreSupportColliderRuntimeEnabled();
+            }
         }
 
         if (removedCount > 0)
@@ -284,70 +322,81 @@ public sealed class TriSupportCollider2DService
         }
     }
 
-    void FullRebuildSupportCollider(TriangleCell[] cells)
+    void FullRebuildSupportCollider(TriangleCell[] cells, bool forceSyncNow = false)
     {
+        bool suspendCompositeLink = playerSupportCollider2D || playerSupportComposite2D;
+        if (suspendCompositeLink)
+        {
+            supportRuntimeMutationSuspended = true;
+            SetSupportCompositeRuntimeEnabled(false);
+        }
+
         int triCount = cells.Length;
-        if (supportPathByTriangle == null || supportPathByTriangle.Length != triCount)
-            supportPathByTriangle = new int[triCount];
-        if (supportTriangleByPath == null || supportTriangleByPath.Length != triCount)
-            supportTriangleByPath = new int[triCount];
-        if (supportAliveSnapshot == null || supportAliveSnapshot.Length != triCount)
-            supportAliveSnapshot = new bool[triCount];
-        if (supportDirtyFlags == null || supportDirtyFlags.Length != triCount)
-            supportDirtyFlags = new bool[triCount];
-
-        for (int i = 0; i < triCount; i++)
+        try
         {
-            supportPathByTriangle[i] = -1;
-            supportTriangleByPath[i] = -1;
-            supportAliveSnapshot[i] = false;
-            supportDirtyFlags[i] = false;
-        }
-        supportDirtyTriangles.Clear();
-        supportCollapsedPathCount = 0;
-        suppressCompactionFullRebuild = false;
+            if (supportPathByTriangle == null || supportPathByTriangle.Length != triCount)
+                supportPathByTriangle = new int[triCount];
+            if (supportTriangleByPath == null || supportTriangleByPath.Length != triCount)
+                supportTriangleByPath = new int[triCount];
+            if (supportAliveSnapshot == null || supportAliveSnapshot.Length != triCount)
+                supportAliveSnapshot = new bool[triCount];
+            if (supportDirtyFlags == null || supportDirtyFlags.Length != triCount)
+                supportDirtyFlags = new bool[triCount];
 
-        int activeCount = 0;
-        for (int i = 0; i < triCount; i++)
+            for (int i = 0; i < triCount; i++)
+            {
+                supportPathByTriangle[i] = -1;
+                supportTriangleByPath[i] = -1;
+                supportAliveSnapshot[i] = false;
+                supportDirtyFlags[i] = false;
+            }
+            supportDirtyTriangles.Clear();
+            supportCollapsedPathCount = 0;
+            suppressCompactionFullRebuild = false;
+
+            int activeCount = 0;
+            for (int i = 0; i < triCount; i++)
+            {
+                if (!cells[i].alive || !supportGeomValid[i])
+                    continue;
+                activeCount++;
+            }
+
+            if (activeCount <= 0)
+            {
+                playerSupportCollider2D.pathCount = 0;
+                return;
+            }
+
+            playerSupportCollider2D.pathCount = activeCount;
+
+            int pathIndex = 0;
+            Vector2[] triPath = new Vector2[3];
+            for (int i = 0; i < triCount; i++)
+            {
+                if (!cells[i].alive || !supportGeomValid[i])
+                    continue;
+
+                triPath[0] = supportGeomP0[i];
+                triPath[1] = supportGeomP1[i];
+                triPath[2] = supportGeomP2[i];
+                playerSupportCollider2D.SetPath(pathIndex, triPath);
+                supportPathByTriangle[i] = pathIndex;
+                supportTriangleByPath[pathIndex] = i;
+                supportAliveSnapshot[i] = true;
+                pathIndex++;
+            }
+        }
+        finally
         {
-            if (!cells[i].alive || !supportGeomValid[i])
-                continue;
-            activeCount++;
+            if (suspendCompositeLink)
+            {
+                supportRuntimeMutationSuspended = false;
+                RestoreSupportColliderRuntimeEnabled();
+            }
         }
 
-        if (activeCount <= 0)
-        {
-            playerSupportCollider2D.pathCount = 0;
-            playerSupportCollider2D.enabled = false;
-            if (playerSupportComposite2D)
-                playerSupportComposite2D.enabled = false;
-            RequestSyncTransforms(false);
-            return;
-        }
-
-        playerSupportCollider2D.enabled = true;
-        if (playerSupportComposite2D)
-            playerSupportComposite2D.enabled = true;
-        playerSupportCollider2D.pathCount = activeCount;
-
-        int pathIndex = 0;
-        Vector2[] triPath = new Vector2[3];
-        for (int i = 0; i < triCount; i++)
-        {
-            if (!cells[i].alive || !supportGeomValid[i])
-                continue;
-
-            triPath[0] = supportGeomP0[i];
-            triPath[1] = supportGeomP1[i];
-            triPath[2] = supportGeomP2[i];
-            playerSupportCollider2D.SetPath(pathIndex, triPath);
-            supportPathByTriangle[i] = pathIndex;
-            supportTriangleByPath[pathIndex] = i;
-            supportAliveSnapshot[i] = true;
-            pathIndex++;
-        }
-
-        RequestSyncTransforms(false);
+        RequestSyncTransforms(forceSyncNow);
     }
 
     void IncrementalUpdateSupportCollider(TriangleCell[] cells)
@@ -371,33 +420,51 @@ public sealed class TriSupportCollider2DService
         bool anyColliderChanged = false;
         int processedCount = 0;
         int processBudget = Mathf.Max(1, settings.supportDirtyProcessBudgetPerRebuild);
+        bool suspendCompositeRebuild = supportDirtyTriangles.Count > 1 && (playerSupportCollider2D || playerSupportComposite2D);
 
-        while (supportDirtyTriangles.Count > 0 && processedCount < processBudget)
+        if (suspendCompositeRebuild)
         {
-            int listLast = supportDirtyTriangles.Count - 1;
-            int triId = supportDirtyTriangles[listLast];
-            supportDirtyTriangles.RemoveAt(listLast);
-            if (triId < 0 || triId >= cells.Length)
-                continue;
+            supportRuntimeMutationSuspended = true;
+            SetSupportCompositeRuntimeEnabled(false);
+        }
 
-            supportDirtyFlags[triId] = false;
-
-            bool nowActive = cells[triId].alive && supportGeomValid[triId];
-            bool wasActive = supportAliveSnapshot[triId];
-
-            if (!wasActive && nowActive)
+        try
+        {
+            while (supportDirtyTriangles.Count > 0 && processedCount < processBudget)
             {
-                needFullRebuild = true;
-                break;
-            }
+                int listLast = supportDirtyTriangles.Count - 1;
+                int triId = supportDirtyTriangles[listLast];
+                supportDirtyTriangles.RemoveAt(listLast);
+                if (triId < 0 || triId >= cells.Length)
+                    continue;
 
-            if (wasActive && !nowActive)
+                supportDirtyFlags[triId] = false;
+
+                bool nowActive = cells[triId].alive && supportGeomValid[triId];
+                bool wasActive = supportAliveSnapshot[triId];
+
+                if (!wasActive && nowActive)
+                {
+                    needFullRebuild = true;
+                    break;
+                }
+
+                if (wasActive && !nowActive)
+                {
+                    if (CollapseSupportPathInPlace(triId))
+                        anyColliderChanged = true;
+                }
+
+                processedCount++;
+            }
+        }
+        finally
+        {
+            if (suspendCompositeRebuild)
             {
-                if (RemoveSupportPathImmediate(triId))
-                    anyColliderChanged = true;
+                supportRuntimeMutationSuspended = false;
+                RestoreSupportColliderRuntimeEnabled();
             }
-
-            processedCount++;
         }
 
         if (needFullRebuild)
@@ -497,10 +564,55 @@ public sealed class TriSupportCollider2DService
             supportDirtyFlags[triId] = false;
         supportCollapsedPathCount++;
 
-        bool hasPath = playerSupportCollider2D.pathCount > 0;
-        playerSupportCollider2D.enabled = hasPath;
-        if (playerSupportComposite2D)
-            playerSupportComposite2D.enabled = hasPath;
+        if (!supportRuntimeMutationSuspended)
+            ApplySupportColliderEnabledStateFromPathCount();
+        return true;
+    }
+
+    bool CollapseSupportPathInPlace(int triId)
+    {
+        if (!playerSupportCollider2D || supportPathByTriangle == null || supportAliveSnapshot == null)
+            return false;
+        if (triId < 0 || triId >= supportPathByTriangle.Length)
+            return false;
+
+        int pathIndex = supportPathByTriangle[triId];
+        if (pathIndex < 0)
+        {
+            supportAliveSnapshot[triId] = false;
+            supportPathByTriangle[triId] = -1;
+            return false;
+        }
+
+        int currentPathCount = playerSupportCollider2D.pathCount;
+        if (pathIndex >= currentPathCount || currentPathCount <= 0)
+        {
+            supportAliveSnapshot[triId] = false;
+            supportPathByTriangle[triId] = -1;
+            return false;
+        }
+
+        Vector2 collapsedPoint = Vector2.zero;
+        if (supportGeomValid != null &&
+            triId >= 0 &&
+            triId < supportGeomValid.Length &&
+            supportGeomValid[triId])
+            collapsedPoint = supportGeomP0[triId];
+
+        supportCollapsedPathBuffer[0] = collapsedPoint;
+        supportCollapsedPathBuffer[1] = collapsedPoint;
+        supportCollapsedPathBuffer[2] = collapsedPoint;
+        playerSupportCollider2D.SetPath(pathIndex, supportCollapsedPathBuffer);
+
+        supportAliveSnapshot[triId] = false;
+        supportPathByTriangle[triId] = -1;
+        if (supportTriangleByPath != null &&
+            pathIndex >= 0 &&
+            pathIndex < supportTriangleByPath.Length)
+            supportTriangleByPath[pathIndex] = -1;
+        if (supportDirtyFlags != null && triId < supportDirtyFlags.Length)
+            supportDirtyFlags[triId] = false;
+        supportCollapsedPathCount++;
         return true;
     }
 
@@ -534,7 +646,10 @@ public sealed class TriSupportCollider2DService
 
         for (int layer = 0; layer < 32; layer++)
         {
-            bool allow = layer == playerLayer || (settings.supportAlsoCollideWithProjectile && layer == projectileLayer);
+            bool allow =
+                layer == playerLayer ||
+                (settings.supportAlsoCollideWithSupport && layer == supportLayer) ||
+                (settings.supportAlsoCollideWithProjectile && layer == projectileLayer);
             Physics2D.IgnoreLayerCollision(supportLayer, layer, !allow);
         }
 
@@ -570,5 +685,27 @@ public sealed class TriSupportCollider2DService
         Physics2D.SyncTransforms();
         supportSyncPending = false;
         nextSupportSyncAt = Time.time + SyncTransformsMinInterval;
+    }
+
+    void SetSupportCompositeRuntimeEnabled(bool enabled)
+    {
+        if (playerSupportCollider2D)
+            playerSupportCollider2D.usedByComposite = enabled;
+        if (playerSupportComposite2D)
+            playerSupportComposite2D.enabled = enabled;
+    }
+
+    void RestoreSupportColliderRuntimeEnabled()
+    {
+        ApplySupportColliderEnabledStateFromPathCount();
+    }
+
+    void ApplySupportColliderEnabledStateFromPathCount()
+    {
+        bool hasPath = playerSupportCollider2D && playerSupportCollider2D.pathCount > 0;
+        if (playerSupportCollider2D)
+            playerSupportCollider2D.enabled = hasPath;
+        if (playerSupportComposite2D)
+            playerSupportComposite2D.enabled = hasPath;
     }
 }

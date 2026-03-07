@@ -216,6 +216,8 @@ public partial class TriTerrainBatchManager : MonoBehaviour
                 continue;
             if (source == parent.gameObject)
                 continue;
+            if (source.GetComponent<TriVolumeTerrainAuthoring>() || source.GetComponent<TriVolumeTerrainLoader>())
+                continue;
 
             hiddenSourceTerrains.Add(new SourceTerrainState
             {

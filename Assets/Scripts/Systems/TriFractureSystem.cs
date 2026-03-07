@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(TriVoxelMeshContext))]
@@ -7,6 +7,7 @@ public partial class TriFractureSystem : MonoBehaviour
 {
     const int LocalResolveSeedMax = 192;
     const int LocalResolveExpandedSeedMax = 1024;
+    const int LocalResolveVisitedMax = 4096;
 
     public TriDestructionConfig tuning;
     TriTraversalBackendMode traversalBackend = TriTraversalBackendMode.MainThread;
@@ -19,6 +20,8 @@ public partial class TriFractureSystem : MonoBehaviour
     int supportedToken = 1;
     int[] componentMarks;
     int componentToken = 1;
+    int[] localResolveSeedMarks;
+    int localResolveSeedToken = 1;
 
     TriVoxelMeshContext context;
 

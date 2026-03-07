@@ -11,8 +11,12 @@
 # Package缓存（不需要提交）
 **/[Pp]ackage[Cc]ache/
 
+# 文档目录（不需要提交）
+Docs/
+
 # VS / Rider
 .vscode/
+.vs/
 .idea/
 *.csproj
 *.sln

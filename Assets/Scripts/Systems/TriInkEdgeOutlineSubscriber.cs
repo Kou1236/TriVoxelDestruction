@@ -84,8 +84,14 @@ public class TriInkEdgeOutlineSubscriber : MonoBehaviour
 
     void OnRuntimeMeshApplied()
     {
+        float telemetryStartAt = Time.realtimeSinceStartup;
         EnsureOutlineObjects();
         RebuildOutline();
+        if (orchestrator)
+        {
+            float elapsedMs = (Time.realtimeSinceStartup - telemetryStartAt) * 1000f;
+            orchestrator.ReportRuntimeMeshAppliedSubscriberElapsed("outline-rebuild", elapsedMs);
+        }
     }
 
     void EnsureOutlineObjects()
@@ -123,20 +129,43 @@ public class TriInkEdgeOutlineSubscriber : MonoBehaviour
 
     void EnsureMaterial()
     {
-        if (outlineMaterial)
-            return;
-
-        Shader shader = Shader.Find(OutlineShaderName);
+        Shader shader = ResolveOutlineShader();
         if (!shader)
         {
-            Debug.LogWarning($"[TriInkEdgeOutlineSubscriber] Shader not found: {OutlineShaderName}");
+            if (outlineMaterial)
+            {
+                DestroyRuntimeObject(outlineMaterial);
+                outlineMaterial = null;
+            }
+
+            Debug.LogWarning(
+                $"[TriInkEdgeOutlineSubscriber] Shader not found: {OutlineShaderName}. " +
+                "For build stability, assign TriGameplayPresentationConfig.inkEdgeOutlineShader.");
             return;
         }
+
+        if (outlineMaterial && outlineMaterial.shader == shader)
+            return;
+
+        if (outlineMaterial)
+            DestroyRuntimeObject(outlineMaterial);
 
         outlineMaterial = new Material(shader)
         {
             name = "TriInkEdgeOutlineRuntimeMaterial"
         };
+    }
+
+    Shader ResolveOutlineShader()
+    {
+        if (orchestrator &&
+            orchestrator.gameplayPresentationConfig &&
+            orchestrator.gameplayPresentationConfig.inkEdgeOutlineShader)
+        {
+            return orchestrator.gameplayPresentationConfig.inkEdgeOutlineShader;
+        }
+
+        return Shader.Find(OutlineShaderName);
     }
 
     void ApplyRendererSettings()

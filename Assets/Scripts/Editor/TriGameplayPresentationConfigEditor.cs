@@ -12,6 +12,7 @@ public class TriGameplayPresentationConfigEditor : Editor
     bool showRuntimeMeshSync = true;
     bool showInkEdgeOutline = true;
     bool showCollapseSmoothing = true;
+    bool showCollapseChunkDrop = true;
     bool showFrameBudget = true;
 
     public override void OnInspectorGUI()
@@ -30,6 +31,7 @@ public class TriGameplayPresentationConfigEditor : Editor
         DrawRuntimeMeshSyncSection();
         DrawInkEdgeOutlineSection();
         DrawCollapseSmoothingSection();
+        DrawCollapseChunkDropSection();
         DrawFrameBudgetSection();
 
         serializedObject.ApplyModifiedProperties();
@@ -125,6 +127,7 @@ public class TriGameplayPresentationConfigEditor : Editor
             DrawProperty("isolateSupportLayerForPlayerOnly");
             DrawProperty("playerLayerName");
             DrawProperty("supportLayerName");
+            DrawProperty("supportAlsoCollideWithSupport");
             DrawProperty("supportAlsoCollideWithProjectile");
             DrawProperty("projectileLayerName");
             DrawProperty("supportCompactionCollapsedThreshold");
@@ -175,6 +178,7 @@ public class TriGameplayPresentationConfigEditor : Editor
         using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
         {
             DrawProperty("enableInkEdgeOutline");
+            DrawProperty("inkEdgeOutlineShader");
             DrawProperty("inkEdgeOutlineWidth");
             DrawProperty("inkEdgeOutlineDepthOffset");
             DrawProperty("inkEdgeOutlineColor");
@@ -182,6 +186,25 @@ public class TriGameplayPresentationConfigEditor : Editor
             DrawProperty("inkEdgeOutlineNoiseAmount");
             DrawProperty("inkEdgeOutlineNoiseFrequency");
             DrawProperty("inkEdgeOutlineAlphaClip");
+        }
+    }
+
+    void DrawCollapseChunkDropSection()
+    {
+        showCollapseChunkDrop = EditorGUILayout.Foldout(showCollapseChunkDrop, "Collapse Chunk Drop", true);
+        if (!showCollapseChunkDrop)
+            return;
+
+        using (new EditorGUILayout.VerticalScope(EditorStyles.helpBox))
+        {
+            DrawProperty("spawnDetachedCollapseChunk");
+            DrawProperty("collapseChunkMinTriangles");
+            DrawProperty("collapseChunkMinArea");
+            DrawProperty("collapseChunkColliderThickness");
+            DrawProperty("collapseChunkMassPerArea");
+            DrawProperty("collapseChunkLifetime");
+            DrawProperty("collapseChunkMaxActiveCount");
+            DrawProperty("collapseChunkAllowSpinAroundPlaneNormal");
         }
     }
 

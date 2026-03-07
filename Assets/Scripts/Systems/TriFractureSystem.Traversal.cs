@@ -3,23 +3,41 @@ using UnityEngine;
 
 public partial class TriFractureSystem
 {
-    public void ResolveFracture(int[] runtimeTriangles, IReadOnlyList<int> changedTriangles = null)
+    public void ResolveFracture(
+        int[] runtimeTriangles,
+        IReadOnlyList<int> changedTriangles = null,
+        IReadOnlyList<int> brokenEdges = null)
     {
         if (context.cells == null || context.edges == null)
             return;
 
         lastRemovedTriangles.Clear();
+        BeginResolveTelemetry(changedTriangles, brokenEdges);
         TriangleCell[] cells = context.cells;
 
-        if (TryResolveFractureLocalized(cells, context.edges, runtimeTriangles, changedTriangles))
+        if (TryResolveFractureWithComponentCache(cells, context.edges, runtimeTriangles, brokenEdges))
+        {
+            CompleteResolveTelemetry(FractureResolvePath.DirtyComponent);
             return;
+        }
+
+        InvalidateConnectivityCache();
+
+        if (TryResolveFractureLocalized(cells, context.edges, runtimeTriangles, changedTriangles, brokenEdges))
+        {
+            CompleteResolveTelemetry(FractureResolvePath.Localized);
+            return;
+        }
 
         bool preferJobsTraversal = traversalBackend == TriTraversalBackendMode.JobsBurstExperimental;
         if (preferJobsTraversal &&
             ResolveFractureWithJobs(cells, context.edges, runtimeTriangles, out _))
         {
+            CompleteResolveTelemetry(FractureResolvePath.FullJobs);
             return;
         }
+        if (preferJobsTraversal)
+            AppendResolveFallback("jobs:fallback-mainthread");
 
         EnsureTraversalMarkCapacity(cells.Length);
         int currentSupportedToken = NextSupportedToken();
@@ -38,34 +56,52 @@ public partial class TriFractureSystem
         }
 
         if (detachedGroupBuffer.Count <= 0)
+        {
+            CompleteResolveTelemetry(FractureResolvePath.FullGlobal);
             return;
+        }
 
         DegenerateGroupTrianglesInMainMesh(detachedGroupBuffer, runtimeTriangles);
+        CompleteResolveTelemetry(FractureResolvePath.FullGlobal);
     }
 
     bool TryResolveFractureLocalized(
         TriangleCell[] cells,
         List<EdgeConnection> edges,
         int[] runtimeTriangles,
-        IReadOnlyList<int> changedTriangles)
+        IReadOnlyList<int> changedTriangles,
+        IReadOnlyList<int> brokenEdges)
     {
         if (cells == null || edges == null || runtimeTriangles == null)
+        {
+            AppendResolveFallback("localized:invalid-input");
             return false;
-        if (changedTriangles == null || changedTriangles.Count == 0)
+        }
+        if ((changedTriangles == null || changedTriangles.Count == 0) &&
+            (brokenEdges == null || brokenEdges.Count == 0))
+        {
+            AppendResolveFallback("localized:no-input");
             return false;
-        if (changedTriangles.Count > LocalResolveSeedMax)
-            return false;
+        }
 
-        BuildLocalResolveSeedBuffer(cells, edges, changedTriangles, localResolveSeedBuffer);
+        BuildLocalResolveSeedBuffer(cells, edges, changedTriangles, brokenEdges, localResolveSeedBuffer);
+        RecordLocalizedTelemetry(localResolveSeedBuffer.Count, 0);
         if (localResolveSeedBuffer.Count == 0)
+        {
+            AppendResolveFallback("localized:no-seeds");
             return true;
+        }
         if (localResolveSeedBuffer.Count > LocalResolveExpandedSeedMax)
+        {
+            AppendResolveFallback("localized:seed-overflow");
             return false;
+        }
 
         EnsureComponentMarkCapacity(cells.Length);
         int token = NextComponentToken();
         detachedGroupBuffer.Clear();
         localComponentBuffer.Clear();
+        int visitedTriangleCount = 0;
 
         int cellCount = cells.Length;
         for (int i = 0; i < localResolveSeedBuffer.Count; i++)
@@ -81,6 +117,17 @@ public partial class TriFractureSystem
                 continue;
 
             bool supported = ExploreLocalComponentSupport(cells, seedTri, token);
+            visitedTriangleCount += localComponentBuffer.Count;
+            RecordLocalizedTelemetry(localResolveSeedBuffer.Count, visitedTriangleCount);
+            if (visitedTriangleCount > LocalResolveVisitedMax)
+            {
+                detachedGroupBuffer.Clear();
+                localComponentBuffer.Clear();
+                InvalidateConnectivityCache();
+                AppendResolveFallback("localized:visited-overflow");
+                return false;
+            }
+
             if (supported)
                 continue;
 
@@ -99,28 +146,23 @@ public partial class TriFractureSystem
         TriangleCell[] cells,
         List<EdgeConnection> edges,
         IReadOnlyList<int> changedTriangles,
+        IReadOnlyList<int> brokenEdges,
         List<int> output)
     {
         output.Clear();
-        if (changedTriangles == null || changedTriangles.Count == 0)
+        if (cells == null || edges == null)
             return;
 
-        int cellCount = cells != null ? cells.Length : 0;
-        int edgeCount = edges != null ? edges.Count : 0;
-        for (int i = 0; i < changedTriangles.Count; i++)
+        int cellCount = cells.Length;
+        int edgeCount = edges.Count;
+        EnsureLocalResolveSeedMarkCapacity(cellCount);
+        int token = NextLocalResolveSeedToken();
+
+        if (brokenEdges != null && brokenEdges.Count > 0)
         {
-            int triId = changedTriangles[i];
-            if (triId < 0 || triId >= cellCount)
-                continue;
-
-            output.Add(triId);
-            TriangleCell cell = cells[triId];
-            if (cell == null || cell.incidentEdges == null)
-                continue;
-
-            for (int e = 0; e < cell.incidentEdges.Count; e++)
+            for (int i = 0; i < brokenEdges.Count; i++)
             {
-                int edgeId = cell.incidentEdges[e];
+                int edgeId = brokenEdges[i];
                 if (edgeId < 0 || edgeId >= edgeCount)
                     continue;
 
@@ -128,11 +170,52 @@ public partial class TriFractureSystem
                 if (edge == null || !edge.broken)
                     continue;
 
-                if (edge.tA >= 0 && edge.tA < cellCount)
-                    output.Add(edge.tA);
-                if (edge.tB >= 0 && edge.tB < cellCount)
-                    output.Add(edge.tB);
+                TryAddLocalResolveSeed(cells, edge.tA, token, output);
+                TryAddLocalResolveSeed(cells, edge.tB, token, output);
+                if (output.Count > LocalResolveExpandedSeedMax)
+                    return;
             }
+
+            if (output.Count > 0)
+                return;
+        }
+
+        if (changedTriangles == null || changedTriangles.Count == 0)
+            return;
+
+        for (int i = 0; i < changedTriangles.Count; i++)
+        {
+            int triId = changedTriangles[i];
+            if (triId < 0 || triId >= cellCount)
+                continue;
+
+            TriangleCell cell = cells[triId];
+            if (cell == null || !cell.alive)
+                continue;
+
+            bool addedBrokenFrontier = false;
+            if (cell.incidentEdges != null)
+            {
+                for (int e = 0; e < cell.incidentEdges.Count; e++)
+                {
+                    int edgeId = cell.incidentEdges[e];
+                    if (edgeId < 0 || edgeId >= edgeCount)
+                        continue;
+
+                    EdgeConnection edge = edges[edgeId];
+                    if (edge == null || !edge.broken)
+                        continue;
+
+                    addedBrokenFrontier = true;
+                    TryAddLocalResolveSeed(cells, edge.tA, token, output);
+                    TryAddLocalResolveSeed(cells, edge.tB, token, output);
+                    if (output.Count > LocalResolveExpandedSeedMax)
+                        return;
+                }
+            }
+
+            if (!addedBrokenFrontier && output.Count < LocalResolveSeedMax)
+                TryAddLocalResolveSeed(cells, triId, token, output);
         }
     }
 
@@ -202,6 +285,15 @@ public partial class TriFractureSystem
         }
     }
 
+    void EnsureLocalResolveSeedMarkCapacity(int cellCount)
+    {
+        if (localResolveSeedMarks == null || localResolveSeedMarks.Length != cellCount)
+        {
+            localResolveSeedMarks = new int[cellCount];
+            localResolveSeedToken = 1;
+        }
+    }
+
     int NextSupportedToken()
     {
         if (supportedMarks == null || supportedMarks.Length == 0)
@@ -236,6 +328,48 @@ public partial class TriFractureSystem
         }
 
         return componentToken;
+    }
+
+    int NextLocalResolveSeedToken()
+    {
+        if (localResolveSeedMarks == null || localResolveSeedMarks.Length == 0)
+            return 1;
+
+        if (localResolveSeedToken == int.MaxValue)
+        {
+            System.Array.Clear(localResolveSeedMarks, 0, localResolveSeedMarks.Length);
+            localResolveSeedToken = 1;
+        }
+        else
+        {
+            localResolveSeedToken++;
+        }
+
+        return localResolveSeedToken;
+    }
+
+    bool TryAddLocalResolveSeed(
+        TriangleCell[] cells,
+        int triId,
+        int token,
+        List<int> output)
+    {
+        if (cells == null || output == null)
+            return false;
+        if (triId < 0 || triId >= cells.Length)
+            return false;
+        if (localResolveSeedMarks == null || triId >= localResolveSeedMarks.Length)
+            return false;
+        if (localResolveSeedMarks[triId] == token)
+            return false;
+
+        TriangleCell cell = cells[triId];
+        if (cell == null || !cell.alive)
+            return false;
+
+        localResolveSeedMarks[triId] = token;
+        output.Add(triId);
+        return true;
     }
 
     void ComputeSupportedMarks(TriangleCell[] cells, int token)
@@ -289,5 +423,6 @@ public partial class TriFractureSystem
         }
     }
 }
+
 
 
